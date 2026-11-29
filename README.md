@@ -123,6 +123,12 @@ When the model searches, a Web Search panel shows the progress, search terms, an
 
 To customize OpenRouter search, add a `tools` array in Model Parameters, for example `[{ "type": "openrouter:web_search", "parameters": { "engine": "exa", "max_results": 3 } }]`. The app preserves that tool's configuration and any other tools in the array.
 
+### Claude Prompt Caching
+
+Claude requests to `https://openrouter.ai/api/v1` automatically include `"cache_control": { "type": "ephemeral" }`. Recognized model IDs include `claude-*` and `anthropic/claude-*`, with an optional leading `~` for aliases. This enables a rolling cache of the conversation history in both Chat Completions and Responses mode, with direct requests or the Vercel server proxy. Existing cache controls and explicit block breakpoints take precedence.
+
+Replies show `cache write` for tokens added to the cache and `cache read` for tokens reused from it. To check caching, send a long reference text, let the reply finish, and ask a follow-up using the same model and system prompt within five minutes. The default cache lifetime is five minutes; Model Parameters can set `cache_control` to `{ "type": "ephemeral", "ttl": "1h" }` for an hour. See [OpenRouter's prompt caching guide](https://openrouter.ai/docs/guides/best-practices/prompt-caching) for model token minimums, supported providers, and cache pricing.
+
 ### Vercel Server-Side Proxy
 
 When `Send requests via Vercel server proxy` is enabled in a preset, the browser sends chat requests to this app first (`/api/chat/completions`). The Next.js server route then forwards the streaming request to your configured upstream `/chat/completions` or `/responses` endpoint according to the preset's `Request API` setting.

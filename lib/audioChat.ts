@@ -281,7 +281,12 @@ function extractUsageFromResponse(response: unknown): TokenUsage | undefined {
     completion_tokens: coerceNumber(usage.completion_tokens),
     cached_tokens: coerceNumber(usage.cached_tokens ?? promptTokensDetails?.cached_tokens),
     cache_read_input_tokens: coerceNumber(usage.cache_read_input_tokens),
-    cache_creation_input_tokens: coerceNumber(usage.cache_creation_input_tokens),
+    cache_creation_input_tokens: coerceNumber(
+      usage.cache_creation_input_tokens
+      ?? usage.cache_write_input_tokens
+      ?? usage.cache_write_tokens
+      ?? promptTokensDetails?.cache_write_tokens
+    ),
   };
 }
 

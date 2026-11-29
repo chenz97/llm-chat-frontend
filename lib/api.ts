@@ -13,6 +13,7 @@ import type {
 import { normalizeError } from './errorUtils.ts';
 import { getMessageImageUrls } from './imageUtils.ts';
 import { withWebSearch } from './webSearch.ts';
+import { withPromptCaching } from './promptCaching.ts';
 import { extractResponseCitations } from './responseCitations.ts';
 import { updateWebSearchCalls } from './webSearchActivity.ts';
 
@@ -95,6 +96,7 @@ function extractUsage(data: unknown): UsageExtraction | null {
     usage.cache_creation_input_tokens
     ?? usage.cache_write_input_tokens
     ?? usage.cache_write_tokens
+    ?? promptTokensDetails?.cache_write_tokens
   );
 
   if (
@@ -514,11 +516,18 @@ export async function streamChatCompletion(
       : resolveApiEndpoint(normalizedBaseUrl, requestApi);
 
     const sendRequest = (body: ChatCompletionRequest | ResponsesRequest) => {
-      const preparedRequest = withWebSearch({ ...body, stream: true }, {
+      const searchRequest = withWebSearch({ ...body, stream: true }, {
         baseUrl: normalizedBaseUrl,
         requestApi,
         enabled: options?.enableWebSearch,
       });
+      const preparedRequest: ChatCompletionRequest | ResponsesRequest = withPromptCaching(
+        searchRequest,
+        { baseUrl: normalizedBaseUrl, requestApi }
+      );
+      if (preparedRequest.cache_control !== undefined) {
+        callbacks.onResponseMetadata?.({ cacheControl: preparedRequest.cache_control });
+      }
       return fetch(endpoint, {
         method: 'POST',
         headers: {
