@@ -12,6 +12,7 @@ import type {
 } from '@/types';
 import { normalizeError } from './errorUtils.ts';
 import { getMessageImageUrls } from './imageUtils.ts';
+import { MAX_IMAGE_REQUEST_BYTES, serializeImageRequest } from './imageRequest.ts';
 import { withWebSearch } from './webSearch.ts';
 import { withPromptCaching } from './promptCaching.ts';
 import { extractResponseCitations } from './responseCitations.ts';
@@ -515,7 +516,7 @@ export async function streamChatCompletion(
       ? VERCEL_PROXY_ENDPOINT
       : resolveApiEndpoint(normalizedBaseUrl, requestApi);
 
-    const sendRequest = (body: ChatCompletionRequest | ResponsesRequest) => {
+    const sendRequest = async (body: ChatCompletionRequest | ResponsesRequest) => {
       const searchRequest = withWebSearch({ ...body, stream: true }, {
         baseUrl: normalizedBaseUrl,
         requestApi,
@@ -528,18 +529,24 @@ export async function streamChatCompletion(
       if (preparedRequest.cache_control !== undefined) {
         callbacks.onResponseMetadata?.({ cacheControl: preparedRequest.cache_control });
       }
+      const requestBody = await serializeImageRequest(
+        preparedRequest,
+        (imageRequest) => JSON.stringify(shouldUseServerProxy ? {
+          baseUrl: normalizedBaseUrl,
+          apiKey,
+          requestApi,
+          request: imageRequest,
+        } : imageRequest),
+        shouldUseServerProxy ? MAX_IMAGE_REQUEST_BYTES : undefined,
+        options?.signal
+      );
       return fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(!shouldUseServerProxy ? { 'Authorization': `Bearer ${apiKey}` } : {}),
         },
-        body: JSON.stringify(shouldUseServerProxy ? {
-          baseUrl: normalizedBaseUrl,
-          apiKey,
-          requestApi,
-          request: preparedRequest,
-        } : preparedRequest),
+        body: requestBody,
         signal: options?.signal,
       });
     };

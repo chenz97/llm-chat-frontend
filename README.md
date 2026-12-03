@@ -11,7 +11,7 @@ A local-first chat interface for OpenAI-compatible chat APIs. The app is built w
   - Text messages with streaming responses
   - Phone-like voice mode for Chat Completions audio models, with microphone silence detection, visible call state, saved audio history, and per-message audio replay
   - Reasoning text, token usage, and raw streamed response inspection when provided by the upstream API
-  - Image uploads (base64-encoded following OpenAI's format)
+  - Multiple image uploads and clipboard paste, with automatic resizing before sending
   - Markdown rendering with LaTeX math support
   - Syntax highlighting for code blocks
 - **Conversation Management**: Save, search, rename, restore, edit, regenerate, and delete conversations with history
@@ -175,9 +175,11 @@ Notes:
 To send images with your messages:
 
 1. Click the image icon in the message input area
-2. Select an image file (JPEG, PNG, GIF, or WebP, max 10MB)
-3. The image will be converted to base64 and included in your message
+2. Select one or more JPEG, PNG, GIF, or WebP images, or paste images into the message input
+3. Images above 2048 pixels on the longest side or 1 MiB are automatically resized in proportion. Resized images are saved as JPEG with a white background; smaller images retain their original format. Wait for the previews to appear before sending
 4. Type your text prompt and send
+
+Image requests are kept within 4 MiB of JSON, including base64 encoding, conversation history, and proxy fields when enabled. Images are resized further when needed, including images in older conversations and regenerated requests. The saved conversation keeps its existing images. Requests whose text and other content exceed the budget show an error before sending.
 
 ## Technology Stack
 
@@ -252,7 +254,8 @@ llm-chat-frontend/
 │   ├── api.ts            # API client for streaming
 │   ├── audioChat.ts      # Streaming Chat Completions audio request helpers
 │   ├── errorUtils.ts     # Error normalization helpers
-│   ├── imageUtils.ts     # Image handling utilities
+│   ├── imageUtils.ts     # Image decoding and proportional resizing
+│   ├── imageRequest.ts   # Image and complete request size budgets
 │   └── storage.ts        # IndexedDB and browser storage management
 ├── scripts/              # Local debug helpers
 │   └── debug_chat_completion.py

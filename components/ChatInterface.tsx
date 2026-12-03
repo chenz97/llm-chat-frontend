@@ -170,6 +170,7 @@ export default function ChatInterface({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [draftImages, setDraftImages] = useState<string[]>([]);
+  const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [apiConfig, setApiConfig] = useState<ApiConfig | null>(null);
   const [assistantPreset, setAssistantPreset] = useState<AssistantPreset | null>(null);
@@ -179,6 +180,7 @@ export default function ChatInterface({
   const [callStatusMessage, setCallStatusMessage] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageProcessingCountRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const streamingMessagesRef = useRef<{ conversationId: string; messages: ChatMessage[]; updatedAt: number } | null>(null);
@@ -388,8 +390,15 @@ export default function ChatInterface({
       return;
     }
 
-    const base64Images = await convertImagesToBase64(validFiles);
-    setDraftImages((currentImages) => currentImages.concat(base64Images));
+    imageProcessingCountRef.current += 1;
+    setIsProcessingImages(true);
+    try {
+      const base64Images = await convertImagesToBase64(validFiles);
+      setDraftImages((currentImages) => currentImages.concat(base64Images));
+    } finally {
+      imageProcessingCountRef.current -= 1;
+      setIsProcessingImages(imageProcessingCountRef.current > 0);
+    }
   };
 
   const updateMessageById = (
@@ -1555,7 +1564,7 @@ export default function ChatInterface({
 
   const submitPrompt = async (promptText: string) => {
     const trimmedInput = promptText.trim();
-    if (!trimmedInput || !conversation || isLoading) return;
+    if (!trimmedInput || !conversation || isLoading || imageProcessingCountRef.current > 0) return;
 
     if (!apiConfig) {
       const resolvedConfig = await getApiConfig(conversation.apiConfigId);
@@ -1629,7 +1638,7 @@ export default function ChatInterface({
       await appendDraftImages(files);
     } catch (error) {
       console.error('Error uploading image:', error);
-      alert('Failed to upload image');
+      alert(error instanceof Error ? error.message : '图片处理失败，请重试。');
     }
 
     if (fileInputRef.current) {
@@ -1659,7 +1668,7 @@ export default function ChatInterface({
       await appendDraftImages(imageFiles);
     } catch (error) {
       console.error('Error pasting image:', error);
-      alert('Failed to paste image');
+      alert(error instanceof Error ? error.message : '图片处理失败，请重试。');
     }
   };
 
@@ -1746,7 +1755,7 @@ export default function ChatInterface({
   }
 
   const isEmpty = messages.length === 0;
-  const canSend = !!input.trim() && !isCallMode;
+  const canSend = !!input.trim() && !isCallMode && !isProcessingImages;
   const resolvedModelId = conversation.modelIdOverride
     || assistantPreset?.modelId
     || apiConfig.models[0]
@@ -1824,11 +1833,15 @@ export default function ChatInterface({
             <input
               type="file"
               ref={fileInputRef}
-              accept="image/*"
+              accept="image/jpeg,image/png,image/gif,image/webp"
               multiple
               onChange={handleImageUpload}
               className="hidden"
             />
+
+            {isProcessingImages && (
+              <p role="status" className="px-3 pt-1 pb-2 text-xs text-slate-500">正在处理图片…</p>
+            )}
 
             {draftImages.length > 0 && (
               <div className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label={`已附加 ${draftImages.length} 张图片`}>
