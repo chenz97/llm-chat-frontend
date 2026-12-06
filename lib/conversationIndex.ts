@@ -12,6 +12,8 @@ export function summarizeConversation(conversation: ConversationSummary): Conver
     apiConfigId: conversation.apiConfigId,
     assistantPresetId: conversation.assistantPresetId,
     modelIdOverride: conversation.modelIdOverride,
+    webSearchEnabled: conversation.webSearchEnabled,
+    reasoningEffort: conversation.reasoningEffort,
     createdAt: conversation.createdAt,
     updatedAt: conversation.updatedAt,
   };

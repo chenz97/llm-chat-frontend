@@ -8,7 +8,7 @@ Stable persisted entities:
 
 - `ApiConfig`: provider definition with `id`, `name`, `baseUrl`, `apiKey`, `models`, and `createdAt`.
 - `AssistantPreset`: reusable assistant definition with optional `apiConfigId`, fixed `modelId`, `systemPrompt`, arbitrary `parameters`, optional `requestApi`, optional `useVercelServerProxy`, optional `isVisible`, and `createdAt`.
-- `Conversation`: a persisted chat thread with `apiConfigId`, optional `assistantPresetId`, optional `modelIdOverride`, message list, and timestamps.
+- `Conversation`: a persisted chat thread with `apiConfigId`, optional `assistantPresetId`, optional `modelIdOverride`, optional `webSearchEnabled` and `reasoningEffort` overrides, message list, and timestamps.
 - `ChatMessage`: individual message record with `role`, `content`, optional `audioRecords`, optional `imageUrls`, legacy optional `imageUrl`, optional reasoning fields, optional Responses `responseId`, optional usage, optional raw response, and timestamps.
 - `AudioRecord`: saved audio payload with role, MIME type, OpenAI-supported format, base64 data, optional duration, optional provider audio ID, and creation time.
 - `SettingsExport`: portable JSON envelope for settings backup and restore.
@@ -35,6 +35,8 @@ Design choices:
 
 The conversation index stores metadata plus lowercase title and message content for case-insensitive, multi-keyword search. It excludes media, reasoning, and raw responses. Reads visit index entries individually and return only `ConversationSummary` metadata, so the sidebar never holds complete histories. A version upgrade builds existing entries using a cursor; saves, partial updates, and deletions maintain both stores atomically. Existing conversation records remain intact.
 
+Conversation controls persist through `updateConversationOptions`, which patches the latest history and its index in one transaction and can create an unsaved draft. Full conversation saves preserve stored option overrides so a response finishing from an older snapshot keeps the user's latest choices. Explicit `false` and `none` values are persisted. Records without overrides inherit the current preset defaults.
+
 ## Conversation Bootstrap Design
 
 `app/page.tsx` implements a deterministic startup sequence:
@@ -51,13 +53,17 @@ This design avoids presenting an empty shell when valid provider settings alread
 
 ## Request Construction
 
-`components/ChatInterface.tsx` resolves the preset and conversation history. `lib/api.ts` formats Chat Completions messages and handles streaming, and `lib/responsesRequest.ts` builds Responses requests.
+`components/ChatInterface.tsx` resolves the preset and conversation history. `lib/conversationOptions.ts` resolves conversation overrides and normalizes request parameters. `lib/api.ts` formats Chat Completions messages and handles streaming, and `lib/responsesRequest.ts` builds Responses requests.
 
 Request resolution rules:
 
 - Base provider comes from `conversation.apiConfigId`.
 - System prompt and model parameters come from the selected assistant preset when present.
 - Request API mode comes from the selected assistant preset and defaults to chat completions when unset.
+- Web Search uses `conversation.webSearchEnabled` when present, otherwise the preset's `enableWebSearch`. The composer control uses the existing OpenAI/OpenRouter Responses search integration. An explicit conversation-level off removes configured native search tools from the Responses request while preserving other tools; enabling it again reuses the preset's custom search configuration.
+- Reasoning effort uses `conversation.reasoningEffort` when present, otherwise the preset's top-level `reasoning_effort`, then `verbosity` if the first field is absent, and defaults to `none`. Supported choices are `none`, `low`, `medium`, `high`, `xhigh`, and `max`.
+- A conversation reasoning choice overrides `reasoning_effort` when that preset field exists or neither field exists, and `verbosity` when only that field exists. `none` omits the chosen field. When both fields exist, `verbosity` remains unchanged. Responses maps a `reasoning_effort` choice into `reasoning.effort`, preserving other nested reasoning options; `none` clears that effort. The preset's top-level effort takes precedence over its nested effort. A `verbosity` choice changes only `verbosity`. Text and voice audio requests use the same override resolution.
+- Explicit conversation choices survive preset changes within that conversation. New conversations inherit preset defaults. Each request captures its options at submission, so changes made during generation affect subsequent requests.
 - `conversation.modelIdOverride` wins over the preset model ID.
 - If no override exists, the preset model ID is used.
 - If neither exists, the first model declared by the provider config is used.

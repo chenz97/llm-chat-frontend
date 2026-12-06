@@ -34,7 +34,7 @@ The page composes four major UI areas:
 
 - `components/ConversationSidebar.tsx`: loads conversation summaries from a persistent search index, supports keyword search, and handles deletion and selection.
 - `components/ConversationConfigSelector.tsx`: surfaces current API config, preset, and model selection, filters the preset selector by preset visibility, and refreshes itself when settings change.
-- `components/ChatInterface.tsx`: owns message rendering, composer state, multi-image draft handling, streaming lifecycle, voice-call recording/playback lifecycle, throttled persistence, interruption finalization, editing, regeneration, and stop-generation behavior.
+- `components/ChatInterface.tsx`: owns message rendering, composer state, per-conversation search and reasoning controls, multi-image draft handling, streaming lifecycle, voice-call recording/playback lifecycle, throttled persistence, interruption finalization, editing, regeneration, and stop-generation behavior.
 - `components/SettingsModal.tsx`: tab container for settings management.
 
 ## Settings Subsystem
@@ -85,11 +85,13 @@ Fallback behavior:
 - assistant presets can be migrated from legacy `localStorage` storage into IndexedDB.
 - conversations do not have a `localStorage` fallback path.
 
-This storage module also exposes application-level operations such as `getCurrentConversationId`, `saveConversation`, `updateConversationMessages`, and `generateId`, so component code does not manipulate IndexedDB directly.
+This storage module also exposes application-level operations such as `getCurrentConversationId`, `saveConversation`, `updateConversationMessages`, `updateConversationOptions`, and `generateId`, so component code does not manipulate IndexedDB directly. Conversation options are optional metadata on the history and summary records. Dedicated option writes patch the latest record atomically; full saves preserve the stored overrides across stale response snapshots.
 
 ## Chat Request And Streaming Flow
 
 The end-to-end chat path runs through `components/ChatInterface.tsx`, `lib/responsesRequest.ts` for Responses request construction, `lib/api.ts` for streaming, and optionally `app/api/chat/completions/route.ts` for forwarding.
+
+`lib/conversationOptions.ts` resolves preset defaults and conversation overrides for Web Search and reasoning effort. It normalizes custom parameters and maps Chat Completions reasoning fields into the Responses format. The composer saves explicit choices immediately and captures them for each outgoing text or audio request. Presets remain reusable defaults for new conversations.
 
 `lib/chatDeepLink.ts` contains the parser for URL-driven chat actions. It
 normalizes `prompt` and `autoSend` from either query string or hash parameters,

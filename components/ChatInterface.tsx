@@ -5,13 +5,14 @@ import Image from 'next/image';
 import {
   AudioRecord,
   Conversation,
+  ConversationOptions,
   ChatMessage,
   ApiConfig,
   AssistantPreset,
   ChatCompletionRequest,
-  ModelParameters,
   ProviderMetadata,
   ReasoningDetail,
+  ReasoningEffort,
   RequestApi,
   ResponsesRequest,
   TokenUsage,
@@ -21,6 +22,7 @@ import {
 import {
   saveConversation,
   updateConversationMessages,
+  updateConversationOptions,
   generateId,
   getApiConfig,
   getAssistantPreset,
@@ -41,6 +43,13 @@ import { arrayBufferToBase64, createAudioPlaybackBlob } from '@/lib/audioPlaybac
 import { createRawResponseCapture } from '@/lib/rawResponse';
 import { finishWebSearchCalls } from '@/lib/webSearchActivity';
 import {
+  REASONING_EFFORT_OPTIONS,
+  getConversationOptions,
+  normalizeRequestParameters,
+  resolveReasoningEffort,
+  resolveWebSearchEnabled,
+} from '@/lib/conversationOptions';
+import {
   resolveSpeechDurationMs,
   resolveTrimmedFrameCount,
   shouldDecodeBeforeUpload,
@@ -53,33 +62,12 @@ import {
 } from '@/lib/audioSegment';
 import { convertImagesToBase64, validateImageFile } from '@/lib/imageUtils';
 import MessageList from './MessageList';
-import { ArrowDown, ArrowUp, AudioLines, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, Globe, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
 
 interface ChatInterfaceProps {
   conversation: Conversation | null;
   onConversationUpdate: (conversationId?: string) => void | Promise<void>;
 }
-
-const parseParameterValue = (value: unknown): unknown => {
-  if (typeof value !== 'string') return value;
-
-  const trimmed = value.trim();
-  if (!trimmed) return value;
-
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return value;
-  }
-};
-
-const normalizeModelParameters = (parameters?: ModelParameters): ModelParameters => {
-  if (!parameters) return {};
-
-  return Object.fromEntries(
-    Object.entries(parameters).map(([key, value]) => [key, parseParameterValue(value)])
-  ) as ModelParameters;
-};
 
 const normalizeRequestApi = (value?: RequestApi): RequestApi => (
   value === 'responses' ? 'responses' : 'chat_completions'
@@ -104,48 +92,6 @@ const VAD_PRE_SPEECH_PAD_MS = 800;
 const VAD_MIN_SPEECH_MS = 250;
 
 const isAudioModel = (model: string) => model.toLowerCase().includes('audio');
-
-const normalizeRequestParameters = (
-  requestApi: RequestApi,
-  parameters?: ModelParameters
-): Record<string, unknown> => {
-  const normalized = normalizeModelParameters(parameters);
-
-  if (requestApi !== 'responses') {
-    return normalized;
-  }
-
-  const responseParameters = { ...normalized };
-  if (
-    responseParameters.max_output_tokens === undefined
-    && responseParameters.max_tokens !== undefined
-  ) {
-    responseParameters.max_output_tokens = responseParameters.max_tokens;
-  }
-
-  const reasoningEffort = responseParameters.reasoning_effort;
-  const reasoningConfig = (
-    typeof responseParameters.reasoning === 'object'
-    && responseParameters.reasoning !== null
-    && !Array.isArray(responseParameters.reasoning)
-  )
-    ? { ...(responseParameters.reasoning as Record<string, unknown>) }
-    : {};
-
-  if (reasoningConfig.effort === undefined && reasoningEffort !== undefined) {
-    reasoningConfig.effort = reasoningEffort;
-  }
-
-  if (Object.keys(reasoningConfig).length > 0) {
-    responseParameters.reasoning = reasoningConfig;
-  }
-
-  delete responseParameters.max_tokens;
-  delete responseParameters.reasoning_effort;
-  delete responseParameters.stream_options;
-
-  return responseParameters;
-};
 
 const mergeProviderMetadata = (
   current: ProviderMetadata | undefined,
@@ -178,7 +124,13 @@ export default function ChatInterface({
   const [isCallMode, setIsCallMode] = useState(false);
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [callStatusMessage, setCallStatusMessage] = useState('');
+  const [conversationOptions, setConversationOptions] = useState<ConversationOptions>(
+    () => getConversationOptions(conversation)
+  );
+  const [optionsError, setOptionsError] = useState<string | null>(null);
 
+  const conversationOptionsRef = useRef<ConversationOptions>(conversationOptions);
+  const optionsConversationIdRef = useRef<string | null>(conversation?.id ?? null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageProcessingCountRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -200,6 +152,7 @@ export default function ChatInterface({
   const statelessResponsesEndpointsRef = useRef<Set<string> | null>(null);
   const deepLinkActionHandledRef = useRef(false);
   const submitPromptRef = useRef<(promptText: string) => Promise<void>>(async () => {});
+  const submitAudioTurnRef = useRef<(audioRecord: AudioRecord) => Promise<void>>(async () => {});
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -210,6 +163,7 @@ export default function ChatInterface({
   const silenceStartedAtRef = useRef<number | null>(null);
   const recordingEffectiveDurationMsRef = useRef<number | null>(null);
   const isCallModeRef = useRef(false);
+  const callSessionIdRef = useRef(0);
   const callStatusRef = useRef<CallStatus>('idle');
   const callAbortControllerRef = useRef<AbortController | null>(null);
   const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -248,6 +202,24 @@ export default function ChatInterface({
       }, 0);
       stateSyncTimers.push(timer);
     };
+
+    const conversationId = conversation?.id ?? null;
+    if (optionsConversationIdRef.current !== conversationId) {
+      releaseCallResourcesRef.current();
+      callStatusRef.current = 'idle';
+      scheduleStateSync(() => {
+        setIsCallMode(false);
+        setCallStatus('idle');
+        setCallStatusMessage('');
+      });
+      optionsConversationIdRef.current = conversationId;
+      const nextOptions = getConversationOptions(conversation);
+      conversationOptionsRef.current = nextOptions;
+    }
+    scheduleStateSync(() => {
+      setConversationOptions(conversationOptionsRef.current);
+      setOptionsError(null);
+    });
 
     if (conversation) {
       const hasActiveStream = streamingConversationIdRef.current === conversation.id && isStreamingRef.current;
@@ -289,7 +261,6 @@ export default function ChatInterface({
       });
     }
 
-    const conversationId = conversation?.id ?? null;
     activeConversationIdRef.current = conversationId;
 
     if (!conversation) {
@@ -480,6 +451,48 @@ export default function ChatInterface({
     window.dispatchEvent(new Event('conversationsUpdated'));
   };
 
+  const updateOptions = (nextOptions: ConversationOptions) => {
+    if (!conversation) return;
+
+    const previousOptions = conversationOptionsRef.current;
+    const mergedOptions = { ...previousOptions, ...nextOptions };
+    const conversationId = conversation.id;
+    conversationOptionsRef.current = mergedOptions;
+    setConversationOptions(mergedOptions);
+    setOptionsError(null);
+
+    const handleSaveFailure = () => {
+      if (
+        conversationOptionsRef.current === mergedOptions
+        && optionsConversationIdRef.current === conversationId
+      ) {
+        conversationOptionsRef.current = previousOptions;
+        setConversationOptions(previousOptions);
+        setOptionsError('设置保存失败，请重试。');
+      }
+    };
+
+    void (async () => {
+      try {
+        const didSave = await updateConversationOptions(
+          conversationId,
+          mergedOptions,
+          conversation
+        );
+        if (!didSave) {
+          handleSaveFailure();
+          return;
+        }
+
+        await onConversationUpdate(conversationId);
+        window.dispatchEvent(new Event('conversationsUpdated'));
+      } catch (error) {
+        console.error('Error saving conversation options:', error);
+        handleSaveFailure();
+      }
+    })();
+  };
+
   const pauseVadListening = async () => {
     const vad = micVadRef.current;
     if (!vad) return;
@@ -493,12 +506,15 @@ export default function ChatInterface({
 
   const resumeVadListening = async (): Promise<boolean> => {
     const vad = micVadRef.current;
-    if (!vad || !isCallModeRef.current) return true;
+    const callSessionId = callSessionIdRef.current;
+    if (!isCallModeRef.current) return false;
+    if (!vad) return true;
 
     try {
       await vad.start?.();
-      return true;
+      return callSessionId === callSessionIdRef.current && isCallModeRef.current;
     } catch (error) {
+      if (callSessionId !== callSessionIdRef.current) return false;
       console.error('Failed to resume VAD listening:', error);
       stopCallModeAfterError('语音检测恢复失败');
       return false;
@@ -506,10 +522,11 @@ export default function ChatInterface({
   };
 
   const playAssistantAudioAndResume = async (audioRecord?: AudioRecord) => {
+    const callSessionId = callSessionIdRef.current;
     if (!audioRecord) {
       if (isCallModeRef.current) {
         const didResume = await resumeVadListening();
-        if (didResume) {
+        if (didResume && callSessionId === callSessionIdRef.current) {
           setCallState('listening', '正在听用户说话');
         }
       }
@@ -547,21 +564,24 @@ export default function ChatInterface({
       });
     });
 
-    if (isCallModeRef.current) {
+    if (isCallModeRef.current && callSessionId === callSessionIdRef.current) {
       const didResume = await resumeVadListening();
-      if (didResume) {
+      if (didResume && callSessionId === callSessionIdRef.current) {
         setCallState('listening', '正在听用户说话');
       }
     }
   };
 
   const submitAudioTurn = async (audioRecord: AudioRecord) => {
-    if (!conversation || !isCallModeRef.current) return;
+    if (!conversation || !isCallModeRef.current || activeConversationIdRef.current !== conversation.id) return;
 
+    const callSessionId = callSessionIdRef.current;
+    const requestConversationOptions = { ...conversationOptionsRef.current };
     let resolvedApiConfig: ApiConfig | null = apiConfig;
     if (!resolvedApiConfig || resolvedApiConfig.id !== conversation.apiConfigId) {
       resolvedApiConfig = (await getApiConfig(conversation.apiConfigId)) || null;
     }
+    if (callSessionId !== callSessionIdRef.current) return;
     if (!resolvedApiConfig) {
       stopCallModeAfterError('API configuration not found');
       return;
@@ -576,6 +596,8 @@ export default function ChatInterface({
       resolvedPreset = null;
     }
 
+    if (callSessionId !== callSessionIdRef.current || activeConversationIdRef.current !== conversation.id) return;
+
     const conversationId = conversation.id;
     const baseMessages = messagesRef.current;
     const userMessage: ChatMessage = {
@@ -588,6 +610,7 @@ export default function ChatInterface({
     const messagesWithUser = [...baseMessages, userMessage];
     const pendingConversation: Conversation = {
       ...conversation,
+      ...requestConversationOptions,
       messages: messagesWithUser,
       title: resolveTitle(messagesWithUser, 'Voice call'),
       updatedAt: Date.now(),
@@ -599,7 +622,7 @@ export default function ChatInterface({
     }
     await persistFinalConversation(pendingConversation, conversationId);
 
-    if (!isCallModeRef.current) return;
+    if (!isCallModeRef.current || callSessionId !== callSessionIdRef.current) return;
 
     setCallState('waiting_for_model', '正在等待模型回复');
     callAbortControllerRef.current = new AbortController();
@@ -614,7 +637,11 @@ export default function ChatInterface({
       messages: baseMessages,
       currentUserAudio: audioRecord,
       systemPrompt: resolvedPreset?.systemPrompt,
-      parameters: normalizeModelParameters(resolvedPreset?.parameters),
+      parameters: normalizeRequestParameters(
+        'chat_completions',
+        resolvedPreset?.parameters,
+        requestConversationOptions
+      ),
     });
 
     try {
@@ -627,6 +654,7 @@ export default function ChatInterface({
           useVercelServerProxy: resolvedPreset?.useVercelServerProxy === true,
         }
       );
+      if (callSessionId !== callSessionIdRef.current) return;
 
       const assistantMessage: ChatMessage = {
         id: generateId(),
@@ -645,13 +673,17 @@ export default function ChatInterface({
 
       await persistFinalConversation({
         ...conversation,
+        ...requestConversationOptions,
         messages: finalMessages,
         title: resolveTitle(finalMessages, 'Voice call'),
         updatedAt: Date.now(),
       }, conversationId);
 
-      await playAssistantAudioAndResume(response.audio);
+      if (callSessionId === callSessionIdRef.current) {
+        await playAssistantAudioAndResume(response.audio);
+      }
     } catch (error) {
+      if (callSessionId !== callSessionIdRef.current) return;
       if (error instanceof DOMException && error.name === 'AbortError') {
         return;
       }
@@ -660,13 +692,20 @@ export default function ChatInterface({
       console.error('Audio call error:', normalizedError);
       stopCallModeAfterError(normalizedError.message);
     } finally {
-      callAbortControllerRef.current = null;
+      if (callSessionId === callSessionIdRef.current) {
+        callAbortControllerRef.current = null;
+      }
     }
   };
+
+  useEffect(() => {
+    submitAudioTurnRef.current = submitAudioTurn;
+  });
 
   const startTextAudioResponse = async (baseMessages: ChatMessage[], titleSeed?: string) => {
     if (!conversation) return;
 
+    const requestConversationOptions = { ...conversationOptionsRef.current };
     let resolvedApiConfig: ApiConfig | null = apiConfig;
     if (!resolvedApiConfig || resolvedApiConfig.id !== conversation.apiConfigId) {
       resolvedApiConfig = (await getApiConfig(conversation.apiConfigId)) || null;
@@ -691,7 +730,11 @@ export default function ChatInterface({
       model,
       messages: baseMessages,
       systemPrompt: resolvedPreset?.systemPrompt,
-      parameters: normalizeModelParameters(resolvedPreset?.parameters),
+      parameters: normalizeRequestParameters(
+        'chat_completions',
+        resolvedPreset?.parameters,
+        requestConversationOptions
+      ),
     });
 
     abortControllerRef.current?.abort();
@@ -726,6 +769,7 @@ export default function ChatInterface({
       }
       await persistFinalConversation({
         ...conversation,
+        ...requestConversationOptions,
         messages: finalMessages,
         title: resolveTitle(finalMessages, titleSeed),
         updatedAt: Date.now(),
@@ -755,6 +799,7 @@ export default function ChatInterface({
       }
       await persistFinalConversation({
         ...conversation,
+        ...requestConversationOptions,
         messages: finalMessages,
         title: resolveTitle(finalMessages, titleSeed),
         updatedAt: Date.now(),
@@ -771,6 +816,7 @@ export default function ChatInterface({
     const stream = mediaStreamRef.current;
     if (!stream || callStatusRef.current !== 'listening') return;
 
+    const callSessionId = callSessionIdRef.current;
     recordedChunksRef.current = [];
     recordingStartedAtRef.current = Date.now();
     silenceStartedAtRef.current = null;
@@ -781,11 +827,13 @@ export default function ChatInterface({
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
     mediaRecorderRef.current = recorder;
     recorder.ondataavailable = (event) => {
+      if (callSessionId !== callSessionIdRef.current) return;
       if (event.data.size > 0) {
         recordedChunksRef.current.push(event.data);
       }
     };
     recorder.onstop = () => {
+      if (callSessionId !== callSessionIdRef.current) return;
       const chunks = recordedChunksRef.current;
       recordedChunksRef.current = [];
       const stoppedAt = Date.now();
@@ -800,7 +848,7 @@ export default function ChatInterface({
       silenceStartedAtRef.current = null;
       recordingEffectiveDurationMsRef.current = null;
 
-      if (!isCallModeRef.current || chunks.length === 0) {
+      if (!isCallModeRef.current || callSessionId !== callSessionIdRef.current || chunks.length === 0) {
         return;
       }
 
@@ -811,8 +859,11 @@ export default function ChatInterface({
       }
 
       void createUserAudioRecord(blob, effectiveDurationMs)
-        .then((record) => submitAudioTurn(record))
+        .then((record) => {
+          if (callSessionId === callSessionIdRef.current) return submitAudioTurnRef.current(record);
+        })
         .catch((error) => {
+          if (callSessionId !== callSessionIdRef.current) return;
           console.error('Failed to create user audio record:', error);
           stopCallModeAfterError('录音保存失败');
         });
@@ -871,7 +922,7 @@ export default function ChatInterface({
     }
   };
 
-  const startFallbackAudioLevelMode = async (statusMessage = '正在听用户说话') => {
+  const startFallbackAudioLevelMode = async (callSessionId: number, statusMessage = '正在听用户说话') => {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -879,6 +930,10 @@ export default function ChatInterface({
         autoGainControl: true,
       },
     });
+    if (callSessionId !== callSessionIdRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     const audioWindow = window as AudioContextWindow;
     const AudioContextClass = audioWindow.AudioContext || audioWindow.webkitAudioContext;
     if (!AudioContextClass) {
@@ -896,7 +951,9 @@ export default function ChatInterface({
     isCallModeRef.current = true;
     setIsCallMode(true);
     setCallState('listening', statusMessage);
-    audioLevelTimerRef.current = window.setInterval(readAudioLevel, AUDIO_LEVEL_INTERVAL_MS);
+    audioLevelTimerRef.current = window.setInterval(() => {
+      if (callSessionId === callSessionIdRef.current) readAudioLevel();
+    }, AUDIO_LEVEL_INTERVAL_MS);
   };
 
   const createUserAudioRecordFromPcm = (
@@ -912,8 +969,9 @@ export default function ChatInterface({
     createdAt: Date.now(),
   });
 
-  const startVadCallMode = async () => {
+  const startVadCallMode = async (callSessionId: number) => {
     const { MicVAD } = await import('@ricky0123/vad-web');
+    if (callSessionId !== callSessionIdRef.current) return;
     const vad = await MicVAD.new({
       model: 'v5',
       baseAssetPath: VAD_ASSET_PATH,
@@ -923,20 +981,27 @@ export default function ChatInterface({
       redemptionMs: VAD_REDEMPTION_MS,
       minSpeechMs: VAD_MIN_SPEECH_MS,
       submitUserSpeechOnPause: false,
-      getStream: async () => navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      }),
+      getStream: async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        if (callSessionId !== callSessionIdRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new DOMException('Call ended', 'AbortError');
+        }
+        return stream;
+      },
       onSpeechStart: () => {
-        if (!isCallModeRef.current || callStatusRef.current !== 'listening') return;
+        if (callSessionId !== callSessionIdRef.current || !isCallModeRef.current || callStatusRef.current !== 'listening') return;
         setCallState('recording', '正在录制用户语音');
       },
       onSpeechEnd: (audio: Float32Array) => {
-        if (!isCallModeRef.current || callStatusRef.current !== 'recording') return;
+        if (callSessionId !== callSessionIdRef.current || !isCallModeRef.current || callStatusRef.current !== 'recording') return;
 
         if (!shouldSubmitVadSegment(audio, VAD_SAMPLE_RATE)) {
           setCallState('listening', '正在听用户说话');
@@ -946,18 +1011,25 @@ export default function ChatInterface({
         setCallState('waiting_for_model', '正在等待模型回复');
         void pauseVadListening();
         void Promise.resolve(createUserAudioRecordFromPcm(audio, VAD_SAMPLE_RATE))
-          .then((record) => submitAudioTurn(record))
+          .then((record) => {
+            if (callSessionId === callSessionIdRef.current) return submitAudioTurnRef.current(record);
+          })
           .catch((error) => {
+            if (callSessionId !== callSessionIdRef.current) return;
             console.error('Failed to create VAD user audio record:', error);
             stopCallModeAfterError('录音保存失败');
           });
       },
       onVADMisfire: () => {
-        if (!isCallModeRef.current || callStatusRef.current !== 'recording') return;
+        if (callSessionId !== callSessionIdRef.current || !isCallModeRef.current || callStatusRef.current !== 'recording') return;
         setCallState('listening', '正在听用户说话');
       },
     });
 
+    if (callSessionId !== callSessionIdRef.current) {
+      await vad.destroy().catch(() => {});
+      return;
+    }
     micVadRef.current = vad;
     isCallModeRef.current = true;
     setIsCallMode(true);
@@ -965,6 +1037,7 @@ export default function ChatInterface({
     try {
       await vad.start?.();
     } catch (error) {
+      if (callSessionId !== callSessionIdRef.current) return;
       micVadRef.current = null;
       isCallModeRef.current = false;
       setIsCallMode(false);
@@ -976,13 +1049,16 @@ export default function ChatInterface({
   const startCallMode = async () => {
     if (isCallModeRef.current || !conversation || isLoading) return;
 
+    const callSessionId = ++callSessionIdRef.current;
     try {
-      await startVadCallMode();
+      await startVadCallMode(callSessionId);
     } catch (error) {
+      if (callSessionId !== callSessionIdRef.current) return;
       console.error('Failed to start VAD call mode, falling back to audio level detection:', error);
       try {
-        await startFallbackAudioLevelMode('正在听用户说话（VAD 不可用，已使用音量检测）');
+        await startFallbackAudioLevelMode(callSessionId, '正在听用户说话（VAD 不可用，已使用音量检测）');
       } catch (fallbackError) {
+        if (callSessionId !== callSessionIdRef.current) return;
         console.error('Failed to start call mode:', fallbackError);
         isCallModeRef.current = true;
         setIsCallMode(true);
@@ -1023,6 +1099,7 @@ export default function ChatInterface({
 
       const updatedConversation: Conversation = {
         ...conversation,
+        ...conversationOptionsRef.current,
         messages: finalMessages,
         updatedAt: Date.now(),
       };
@@ -1064,6 +1141,8 @@ export default function ChatInterface({
   };
 
   const releaseCallResources = () => {
+    callSessionIdRef.current += 1;
+    isCallModeRef.current = false;
     stopAudioLevelTimer();
     stopPlaybackAudio();
     callAbortControllerRef.current?.abort();
@@ -1225,6 +1304,7 @@ export default function ChatInterface({
   const startAssistantResponse = async (baseMessages: ChatMessage[], titleSeed?: string) => {
     if (!conversation) return;
 
+    const requestConversationOptions = { ...conversationOptionsRef.current };
     let resolvedApiConfig: ApiConfig | null = apiConfig;
     if (!resolvedApiConfig || resolvedApiConfig.id !== conversation.apiConfigId) {
       resolvedApiConfig = (await getApiConfig(conversation.apiConfigId)) || null;
@@ -1266,6 +1346,7 @@ export default function ChatInterface({
 
     const pendingConversation: Conversation = {
       ...conversation,
+      ...requestConversationOptions,
       messages: streamMessages,
       title: resolveTitle(baseMessages, titleSeed),
       updatedAt: Date.now(),
@@ -1311,7 +1392,11 @@ export default function ChatInterface({
       || resolvedPreset?.modelId
       || resolvedApiConfig.models[0]
       || 'gpt-3.5-turbo';
-    const requestParameters = normalizeRequestParameters(requestApi, resolvedPreset?.parameters);
+    const requestParameters = normalizeRequestParameters(
+      requestApi,
+      resolvedPreset?.parameters,
+      requestConversationOptions
+    );
     let request: ChatCompletionRequest | ResponsesRequest;
     let buildStatelessResponsesRequest: (() => ResponsesRequest) | undefined;
 
@@ -1547,7 +1632,7 @@ export default function ChatInterface({
         {
           signal: abortControllerRef.current?.signal,
           requestApi,
-          enableWebSearch: resolvedPreset?.enableWebSearch === true,
+          enableWebSearch: resolveWebSearchEnabled(requestConversationOptions, resolvedPreset),
           useVercelServerProxy: resolvedPreset?.useVercelServerProxy === true,
           buildStatelessResponsesRequest,
         }
@@ -1756,6 +1841,9 @@ export default function ChatInterface({
 
   const isEmpty = messages.length === 0;
   const canSend = !!input.trim() && !isCallMode && !isProcessingImages;
+  const currentPreset = assistantPreset?.id === conversation.assistantPresetId ? assistantPreset : null;
+  const webSearchEnabled = resolveWebSearchEnabled(conversationOptions, currentPreset);
+  const reasoningEffort = resolveReasoningEffort(conversationOptions, currentPreset);
   const resolvedModelId = conversation.modelIdOverride
     || assistantPreset?.modelId
     || apiConfig.models[0]
@@ -1942,6 +2030,44 @@ export default function ChatInterface({
               </div>
             </div>
           </form>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2 px-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={webSearchEnabled}
+              aria-label="联网搜索"
+              onClick={() => updateOptions({ webSearchEnabled: !webSearchEnabled })}
+              className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
+                webSearchEnabled
+                  ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>联网搜索</span>
+              <span className={`relative ml-1 h-3.5 w-6 rounded-full transition-colors ${webSearchEnabled ? 'bg-blue-600' : 'bg-slate-300'}`} aria-hidden="true">
+                <span className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-transform ${webSearchEnabled ? 'translate-x-3' : 'translate-x-0.5'}`} />
+              </span>
+            </button>
+
+            <label className="relative flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-3 pr-2 text-xs font-medium text-slate-600 focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2">
+              <Brain className="h-3.5 w-3.5" />
+              <span>思考强度</span>
+              <select
+                aria-label="思考强度"
+                value={reasoningEffort}
+                onChange={(event) => updateOptions({ reasoningEffort: event.target.value as ReasoningEffort })}
+                className="h-full cursor-pointer appearance-none rounded-r-full bg-transparent pl-1 pr-5 text-slate-800 outline-none"
+              >
+                {REASONING_EFFORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-slate-400" />
+            </label>
+          </div>
+          {optionsError && <p role="alert" className="mt-1 px-3 text-xs text-red-600">{optionsError}</p>}
         </div>
       </div>
     </div>

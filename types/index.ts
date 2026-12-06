@@ -165,7 +165,14 @@ export interface WebSearchCall {
   pattern?: string;
 }
 
-export interface Conversation {
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface ConversationOptions {
+  webSearchEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort;
+}
+
+export interface Conversation extends ConversationOptions {
   id: string;
   title: string;
   isTitleEdited?: boolean;

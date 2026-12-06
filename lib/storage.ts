@@ -1,4 +1,4 @@
-import type { ApiConfig, AssistantPreset, Conversation, ConversationSummary, ChatMessage, SettingsSyncConfig } from '@/types';
+import type { ApiConfig, AssistantPreset, Conversation, ConversationOptions, ConversationSummary, ChatMessage, SettingsSyncConfig } from '@/types';
 import { indexConversation, matchesConversationIndex, summarizeConversation } from './conversationIndex.ts';
 import type { ConversationIndexEntry } from './conversationIndex.ts';
 import { sortByOrder } from './sortOrder.ts';
@@ -795,8 +795,14 @@ export async function saveConversation(conversation: Conversation): Promise<bool
 
     const payload = {
       ...conversation,
-      // A response can finish with a snapshot captured before a title edit.
+      // A response can finish with a snapshot captured before a title or option change.
       ...(existing?.isTitleEdited ? { title: existing.title, isTitleEdited: true } : {}),
+      ...(existing?.webSearchEnabled !== undefined
+        ? { webSearchEnabled: existing.webSearchEnabled }
+        : {}),
+      ...(existing?.reasoningEffort !== undefined
+        ? { reasoningEffort: existing.reasoningEffort }
+        : {}),
       updatedAt: Date.now(),
     };
 
@@ -805,6 +811,38 @@ export async function saveConversation(conversation: Conversation): Promise<bool
     return true;
   } catch (error) {
     console.error('Error saving conversation to IndexedDB:', error);
+    return false;
+  }
+}
+
+export async function updateConversationOptions(
+  conversationId: string,
+  options: ConversationOptions,
+  fallbackConversation?: Conversation
+): Promise<boolean> {
+  if (!isIndexedDbAvailable()) return false;
+
+  try {
+    const db = await openDb();
+    const tx = conversationWriteTransaction(db);
+    const store = tx.objectStore(DB_STORES.CONVERSATIONS);
+    const existing = await requestToPromise<Conversation | undefined>(store.get(conversationId));
+    const base = existing ?? (fallbackConversation?.id === conversationId ? fallbackConversation : null);
+
+    if (!base) {
+      await transactionComplete(tx);
+      return false;
+    }
+
+    putConversation(tx, {
+      ...base,
+      ...options,
+      updatedAt: Date.now(),
+    });
+    await transactionComplete(tx);
+    return true;
+  } catch (error) {
+    console.error('Error updating conversation options in IndexedDB:', error);
     return false;
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Conversation } from '@/types';
 import {
   getConversation,
@@ -31,6 +31,7 @@ export default function Home() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCompactLayout, setIsCompactLayout] = useState(false);
   const [isDraftConversation, setIsDraftConversation] = useState(false);
+  const activeConversationIdRef = useRef<string | null>(null);
 
   const createConversation = useCallback((
     apiConfigId: string,
@@ -58,6 +59,7 @@ export default function Home() {
         window.dispatchEvent(new Event('conversationsUpdated'));
       }
 
+      activeConversationIdRef.current = newConversation.id;
       setCurrentConversation(newConversation);
       setSelectedApiConfigId(apiConfigId);
       setSelectedPresetId(presetId);
@@ -232,6 +234,7 @@ export default function Home() {
   const handleSelectConversation = (id: string | null) => {
     const selectConversation = async () => {
       if (!id) {
+        activeConversationIdRef.current = null;
         await setCurrentConversationId(null);
         setCurrentConversation(null);
         setIsDraftConversation(false);
@@ -241,6 +244,7 @@ export default function Home() {
       const conv = await getConversation(id);
       if (conv) {
         await setCurrentConversationId(conv.id);
+        activeConversationIdRef.current = conv.id;
         setCurrentConversation(conv);
         setSelectedApiConfigId(conv.apiConfigId);
         setSelectedPresetId(conv.assistantPresetId);
@@ -253,14 +257,15 @@ export default function Home() {
   };
 
   const handleConversationUpdate = async (conversationId?: string) => {
-    const targetId = conversationId ?? currentConversation?.id;
+    const targetId = conversationId ?? activeConversationIdRef.current;
     if (!targetId) return;
-    if (currentConversation && targetId !== currentConversation.id) return;
+    if (targetId !== activeConversationIdRef.current) return;
 
     const updated = await getConversation(targetId);
-    if (updated) {
+    if (updated && targetId === activeConversationIdRef.current) {
       if (isDraftConversation) {
         await setCurrentConversationId(updated.id);
+        if (targetId !== activeConversationIdRef.current) return;
         setIsDraftConversation(false);
       }
       setCurrentConversation(updated);
