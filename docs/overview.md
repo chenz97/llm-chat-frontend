@@ -23,7 +23,7 @@ The codebase currently implements the following stable product scope:
 - API configuration management for multiple OpenAI-compatible providers.
 - Assistant preset management with system prompts, model parameters, optional provider binding, a preset-level request API selector, an optional server-proxy toggle, and per-preset main-selector visibility.
 - Conversation storage, conversation search, current-conversation restoration, and draft conversation creation before first persistence.
-- Web Search and reasoning effort controls below the composer, with per-conversation overrides, immediate persistence, and restoration from history.
+- Web Search and reasoning effort controls in the composer toolbar, with per-conversation overrides, immediate persistence, and restoration from history.
 - Streaming chat responses with partial rendering, cancellation, final persistence, and recovery-friendly interruption handling that preserves already received assistant output across both chat-completions and responses request modes.
 - User image upload and paste support using base64 `image_url` message content, including multiple images in a single user turn.
 - Voice-call mode for Chat Completions audio models. The browser records user speech, auto-submits after 3 seconds of silence, sends prior user audio plus assistant text history, plays returned assistant audio, and keeps every audio record replayable in the conversation.

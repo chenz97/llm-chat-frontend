@@ -12,7 +12,6 @@ import {
   ChatCompletionRequest,
   ProviderMetadata,
   ReasoningDetail,
-  ReasoningEffort,
   RequestApi,
   ResponsesRequest,
   TokenUsage,
@@ -62,7 +61,7 @@ import {
 } from '@/lib/audioSegment';
 import { convertImagesToBase64, validateImageFile } from '@/lib/imageUtils';
 import MessageList from './MessageList';
-import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, Globe, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Globe, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
 
 interface ChatInterfaceProps {
   conversation: Conversation | null;
@@ -468,7 +467,7 @@ export default function ChatInterface({
       ) {
         conversationOptionsRef.current = previousOptions;
         setConversationOptions(previousOptions);
-        setOptionsError('设置保存失败，请重试。');
+        setOptionsError('Could not save settings. Please try again.');
       }
     };
 
@@ -1972,13 +1971,13 @@ export default function ChatInterface({
                   handleSubmit(e);
                 }
               }}
-              placeholder="Message… (Shift+Enter for new line)"
+              placeholder="Message…"
               disabled={isLoading}
               rows={1}
               className="block max-h-48 min-h-10 w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-6 text-slate-900 outline-none placeholder:text-slate-400 disabled:opacity-60"
             />
 
-            <div className="flex items-center gap-1 pt-1">
+            <div className="flex flex-wrap items-center gap-1 pt-1">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -1989,6 +1988,48 @@ export default function ChatInterface({
               >
                 <ImagePlus className="h-[18px] w-[18px]" />
               </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={webSearchEnabled}
+                aria-label="Web search"
+                title={`Web search: ${webSearchEnabled ? 'on' : 'off'}`}
+                onClick={() => updateOptions({ webSearchEnabled: !webSearchEnabled })}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 ${
+                  webSearchEnabled
+                    ? 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Globe className="h-[18px] w-[18px]" />
+              </button>
+
+              <fieldset
+                role="radiogroup"
+                aria-label="Reasoning effort"
+                className="order-last mt-1 flex w-full items-center gap-0.5 rounded-full bg-slate-100/80 p-0.5 min-[560px]:order-none min-[560px]:ml-1 min-[560px]:mt-0 min-[560px]:w-auto"
+              >
+                {REASONING_EFFORT_OPTIONS.map((option) => (
+                  <label
+                    key={option.value}
+                    title={`Reasoning effort: ${option.label}`}
+                    className="group relative flex-1 cursor-pointer min-[560px]:flex-none"
+                  >
+                    <input
+                      type="radio"
+                      name={`reasoning-effort-${conversation.id}`}
+                      value={option.value}
+                      checked={reasoningEffort === option.value}
+                      onChange={() => updateOptions({ reasoningEffort: option.value })}
+                      className="peer sr-only"
+                    />
+                    <span className="flex h-8 items-center justify-center rounded-full px-1.5 text-xs font-medium text-slate-500 transition-[background-color,color,box-shadow] group-hover:text-slate-800 peer-checked:bg-white peer-checked:font-semibold peer-checked:text-slate-900 peer-checked:shadow-[0_1px_3px_rgba(15,23,42,0.1)] peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/50 min-[560px]:px-2.5">
+                      {option.label}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
 
               <div className="ml-auto flex items-center gap-1.5">
                 <button
@@ -2030,43 +2071,6 @@ export default function ChatInterface({
               </div>
             </div>
           </form>
-
-          <div className="mt-2 flex flex-wrap items-center gap-2 px-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={webSearchEnabled}
-              aria-label="联网搜索"
-              onClick={() => updateOptions({ webSearchEnabled: !webSearchEnabled })}
-              className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
-                webSearchEnabled
-                  ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700'
-              }`}
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>联网搜索</span>
-              <span className={`relative ml-1 h-3.5 w-6 rounded-full transition-colors ${webSearchEnabled ? 'bg-blue-600' : 'bg-slate-300'}`} aria-hidden="true">
-                <span className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-transform ${webSearchEnabled ? 'translate-x-3' : 'translate-x-0.5'}`} />
-              </span>
-            </button>
-
-            <label className="relative flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-3 pr-2 text-xs font-medium text-slate-600 focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2">
-              <Brain className="h-3.5 w-3.5" />
-              <span>思考强度</span>
-              <select
-                aria-label="思考强度"
-                value={reasoningEffort}
-                onChange={(event) => updateOptions({ reasoningEffort: event.target.value as ReasoningEffort })}
-                className="h-full cursor-pointer appearance-none rounded-r-full bg-transparent pl-1 pr-5 text-slate-800 outline-none"
-              >
-                {REASONING_EFFORT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-slate-400" />
-            </label>
-          </div>
           {optionsError && <p role="alert" className="mt-1 px-3 text-xs text-red-600">{optionsError}</p>}
         </div>
       </div>

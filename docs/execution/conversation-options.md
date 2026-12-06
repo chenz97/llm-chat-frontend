@@ -2,7 +2,7 @@
 
 ## Behavior
 
-The composer exposes a Web Search switch and a reasoning effort selector below the message input. Choices are stored per conversation and restored when selecting it from history. Adjusting a control also saves an empty draft. New conversations use their selected preset's defaults.
+The composer toolbar groups image upload, a globe icon for Web Search, six reasoning effort choices, voice mode, and send. The globe turns blue when search is on. The effort control shows every level as a radio option and highlights the current choice. Below 560 px, the choices occupy a full-width row inside the composer. Tooltips and accessible names identify the controls. Choices are stored per conversation and restored when selecting it from history. Adjusting a control also saves an empty draft. New conversations use their selected preset's defaults.
 
 Web Search starts from `AssistantPreset.enableWebSearch`. An explicit `Conversation.webSearchEnabled` overrides it for that conversation and uses the existing OpenAI/OpenRouter Responses integration. Explicitly turning it off removes native OpenAI and OpenRouter search tools from that request while retaining other tools. Turning it on again restores the preset's custom search configuration.
 
@@ -33,5 +33,6 @@ Validated on 2026-12-06:
 - Storage regression tests cover explicit `false`/`none`, summaries, independent conversations, draft creation, stale completion snapshots, concurrent message/title/option updates, and databases with or without a summary index.
 - `npm run lint`: 0 errors. `npx tsc --noEmit` and `npm run build` passed.
 - Isolated Chrome checks passed on development and production pages using synthetic history, intercepted SSE responses, and simulated microphone streams. They cover default values, history selection and reload, preset changes, empty-draft persistence, edits during generation, regeneration, outgoing parameters, delayed save refreshes, call cleanup, late microphone initialization, and desktop/mobile layout.
+- Toolbar checks confirm six visible levels, direct selection, arrow-key navigation, persisted choices, and visible controls at desktop, 390 px, and 320 px widths.
 
 To verify manually, change both controls, switch conversations, reopen history after refresh, change presets, and send or regenerate a message. Confirm that the selected values reach the outgoing request and that preset definitions keep their original values.

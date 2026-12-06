@@ -7,7 +7,7 @@ A local-first chat interface for OpenAI-compatible chat APIs. The app is built w
 - **Multiple API Support**: Configure and manage multiple API endpoints with different base URLs, API keys, and model lists
 - **Assistant Presets**: Save reusable assistant configurations with custom system prompts, model parameters, optional provider binding, a per-preset Chat Completions vs Responses API selector, and an optional server-proxy toggle
 - **Web Search**: Enable OpenAI or OpenRouter web search per assistant preset or conversation, with live search activity, search terms, and clickable source citations in replies
-- **Conversation Controls**: Adjust web search and reasoning effort below the composer; choices are saved with each conversation and restored when reopening history
+- **Conversation Controls**: Adjust web search and reasoning effort in the composer toolbar; choices are saved with each conversation and restored when reopening history
 - **Rich Message Support**:
   - Text messages with streaming responses
   - Phone-like voice mode for Chat Completions audio models, with microphone silence detection, visible call state, saved audio history, and per-message audio replay
@@ -148,9 +148,9 @@ Notes:
 
 ### Conversation Web Search and Reasoning Controls
 
-Use **联网搜索** below the input to toggle the current conversation's Web Search preference. It starts from the selected preset's **Enable Web Search** value and uses the same OpenAI/OpenRouter Responses search integration.
+Use the **globe icon** in the composer toolbar to toggle the current conversation's Web Search preference. Blue indicates that search is on. It starts from the selected preset's **Enable Web Search** value and uses the same OpenAI/OpenRouter Responses search integration.
 
-Use **思考强度** to select `none`, `low`, `medium`, `high`, `xhigh`, or `max`. The initial value comes from the preset's `reasoning_effort` parameter, then `verbosity` if `reasoning_effort` is absent, and defaults to `none`.
+Select `none`, `low`, `medium`, `high`, `xhigh`, or `max` directly in the toolbar's segmented effort control. All six levels stay visible, and the selected level is highlighted. On narrow screens, the levels wrap onto a full-width row inside the composer. The initial value comes from the preset's `reasoning_effort` parameter, then `verbosity` if `reasoning_effort` is absent, and defaults to `none`.
 
 The outgoing parameter follows the current preset:
 
