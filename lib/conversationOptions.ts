@@ -83,7 +83,8 @@ export function applyReasoningEffort(
   const resolvedEffort = effort ?? normalizeReasoningEffort(next[parameterKey]);
 
   if (resolvedEffort === 'none') {
-    delete next[parameterKey];
+    delete next.reasoning_effort;
+    delete next.verbosity;
   } else if (resolvedEffort !== undefined) {
     next[parameterKey] = resolvedEffort;
   }
@@ -101,6 +102,28 @@ export function normalizeRequestParameters(
     Object.entries(applyReasoningEffort(parameters, effortOverride))
       .map(([key, value]) => [key, parseParameterValue(value)])
   );
+
+  if (effortOverride !== undefined) {
+    const thinkingEnabled = effortOverride !== 'none';
+    if (typeof normalized.enable_thinking === 'boolean') {
+      normalized.enable_thinking = thinkingEnabled;
+    }
+    if (
+      typeof normalized.reasoning === 'object'
+      && normalized.reasoning !== null
+      && !Array.isArray(normalized.reasoning)
+    ) {
+      const reasoning = { ...normalized.reasoning as Record<string, unknown> };
+      if (typeof reasoning.enabled === 'boolean') reasoning.enabled = thinkingEnabled;
+      if (!thinkingEnabled) delete reasoning.effort;
+      if (Object.keys(reasoning).length === 0) {
+        delete normalized.reasoning;
+      } else {
+        normalized.reasoning = reasoning;
+      }
+    }
+  }
+
   if (requestApi !== 'responses') return normalized;
 
   if (options.webSearchEnabled === false && Array.isArray(normalized.tools)) {
@@ -124,7 +147,10 @@ export function normalizeRequestParameters(
   ) ? { ...normalized.reasoning as Record<string, unknown> } : {};
 
   const responseEffort = effortOverride ?? normalizeReasoningEffort(parameters?.reasoning_effort);
-  if (responseEffort !== undefined && getReasoningParameterKey(parameters) === 'reasoning_effort') {
+  if (
+    responseEffort !== undefined
+    && (responseEffort === 'none' || getReasoningParameterKey(parameters) === 'reasoning_effort')
+  ) {
     if (responseEffort === 'none') {
       delete reasoningConfig.effort;
     } else {

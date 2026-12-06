@@ -150,7 +150,7 @@ Notes:
 
 Use the **globe icon** in the composer toolbar to toggle the current conversation's Web Search preference. Blue indicates that search is on. It starts from the selected preset's **Enable Web Search** value and uses the same OpenAI/OpenRouter Responses search integration.
 
-Select `none`, `low`, `medium`, `high`, `xhigh`, or `max` directly in the toolbar's segmented effort control. All six levels stay visible, and the selected level is highlighted. On narrow screens, the levels wrap onto a full-width row inside the composer. The initial value comes from the preset's `reasoning_effort` parameter, then `verbosity` if `reasoning_effort` is absent, and defaults to `none`.
+The brain icon in the toolbar shows the current effort level. Click it to open a vertical menu containing all six levels: `none`, `low`, `medium`, `high`, `xhigh`, and `max`. Selecting a level saves it and closes the menu. Click outside or press Escape to dismiss it. The initial value comes from the preset's `reasoning_effort` parameter, then `verbosity` if `reasoning_effort` is absent, and defaults to `none`.
 
 The outgoing parameter follows the current preset:
 
@@ -160,7 +160,9 @@ The outgoing parameter follows the current preset:
 | Includes `verbosity` only | `verbosity` |
 | Includes neither | `reasoning_effort` |
 
-Selecting `none` omits the adjusted parameter. Responses requests translate `reasoning_effort` into `reasoning.effort`; audio requests use the same conversation setting.
+Selecting `none` omits both `reasoning_effort` and `verbosity`, clears a nested `reasoning.effort`, and turns existing `enable_thinking` and `reasoning.enabled` switches off. Responses requests translate active `reasoning_effort` levels into `reasoning.effort`; audio requests use the same conversation setting.
+
+Choosing an active effort level turns existing `enable_thinking` and `reasoning.enabled` switches on for that conversation. Missing switches remain absent. The saved effort choice reapplies these overrides when reopening history.
 
 Changes save immediately to the conversation, including an empty draft. Reopening that conversation restores its choices. Explicit choices stay with the conversation when switching presets, and each request selects the parameter name from the current preset. A new conversation starts from its preset defaults. Preset definitions, exports, and settings sync keep their saved values.
 
@@ -267,6 +269,7 @@ llm-chat-frontend/
 │   ├── MarkdownRenderer.tsx
 │   ├── Message.tsx
 │   ├── RawResponseModal.tsx
+│   ├── ReasoningEffortSelector.tsx
 │   ├── SettingsModal.tsx
 │   └── SettingsTransfer.tsx
 ├── lib/                   # Utility functions

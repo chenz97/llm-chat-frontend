@@ -42,7 +42,6 @@ import { arrayBufferToBase64, createAudioPlaybackBlob } from '@/lib/audioPlaybac
 import { createRawResponseCapture } from '@/lib/rawResponse';
 import { finishWebSearchCalls } from '@/lib/webSearchActivity';
 import {
-  REASONING_EFFORT_OPTIONS,
   getConversationOptions,
   normalizeRequestParameters,
   resolveReasoningEffort,
@@ -61,6 +60,7 @@ import {
 } from '@/lib/audioSegment';
 import { convertImagesToBase64, validateImageFile } from '@/lib/imageUtils';
 import MessageList from './MessageList';
+import ReasoningEffortSelector from './ReasoningEffortSelector';
 import { ArrowDown, ArrowUp, AudioLines, Globe, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
 
 interface ChatInterfaceProps {
@@ -1977,7 +1977,7 @@ export default function ChatInterface({
               className="block max-h-48 min-h-10 w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-6 text-slate-900 outline-none placeholder:text-slate-400 disabled:opacity-60"
             />
 
-            <div className="flex flex-wrap items-center gap-1 pt-1">
+            <div className="flex items-center gap-1 pt-1">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -2005,31 +2005,11 @@ export default function ChatInterface({
                 <Globe className="h-[18px] w-[18px]" />
               </button>
 
-              <fieldset
-                role="radiogroup"
-                aria-label="Reasoning effort"
-                className="order-last mt-1 flex w-full items-center gap-0.5 rounded-full bg-slate-100/80 p-0.5 min-[560px]:order-none min-[560px]:ml-1 min-[560px]:mt-0 min-[560px]:w-auto"
-              >
-                {REASONING_EFFORT_OPTIONS.map((option) => (
-                  <label
-                    key={option.value}
-                    title={`Reasoning effort: ${option.label}`}
-                    className="group relative flex-1 cursor-pointer min-[560px]:flex-none"
-                  >
-                    <input
-                      type="radio"
-                      name={`reasoning-effort-${conversation.id}`}
-                      value={option.value}
-                      checked={reasoningEffort === option.value}
-                      onChange={() => updateOptions({ reasoningEffort: option.value })}
-                      className="peer sr-only"
-                    />
-                    <span className="flex h-8 items-center justify-center rounded-full px-1.5 text-xs font-medium text-slate-500 transition-[background-color,color,box-shadow] group-hover:text-slate-800 peer-checked:bg-white peer-checked:font-semibold peer-checked:text-slate-900 peer-checked:shadow-[0_1px_3px_rgba(15,23,42,0.1)] peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/50 min-[560px]:px-2.5">
-                      {option.label}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <ReasoningEffortSelector
+                key={conversation.id}
+                value={reasoningEffort}
+                onChange={(value) => updateOptions({ reasoningEffort: value })}
+              />
 
               <div className="ml-auto flex items-center gap-1.5">
                 <button
