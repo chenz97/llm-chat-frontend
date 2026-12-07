@@ -525,6 +525,7 @@ body {
   .markdown-body li.markdown-compact-list-item {
     display: inline list-item;
     list-style-position: inside;
+    margin-inline-start: 0.5em;
     margin-bottom: 0;
   }
 
