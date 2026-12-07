@@ -53,7 +53,7 @@ function joinParagraphs(current: Paragraph, next: Paragraph): void {
 function compactParagraphs(node: Nodes): void {
   if (!('children' in node)) return;
 
-  if (node.type === 'list' && !node.ordered) {
+  if (node.type === 'list') {
     // Capture item lengths before compacting paragraphs inside each item.
     const joinsNext = node.children.map((item, index) => {
       const next = node.children[index + 1];

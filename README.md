@@ -114,7 +114,7 @@ Create reusable assistant configurations:
    - **System Prompt**: Set the assistant's behavior
    - **Request API**: Choose `Chat Completions API` or `Responses API` for this preset
    - **Enable Web Search**: Allow the model to search the web when using `Responses API` with an OpenAI or OpenRouter API configuration
-   - **Compact Markdown rendering**: Join short paragraphs with a space and display short bullet items inline with their bullet markers. Disabled by default
+   - **Compact Markdown rendering**: Join short paragraphs with a space and display short list items inline with their bullets or numbers. Disabled by default
    - **Send requests via Vercel server proxy**: When enabled, requests are sent to the app's `/api/chat/completions` route first and then forwarded server-side
    - **Parameters**: Add model parameters like temperature, max_tokens, etc.
 
@@ -128,9 +128,9 @@ To customize OpenRouter search, add a `tools` array in Model Parameters, for exa
 
 ### Compact Markdown Rendering
 
-Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply it to assistant replies and reasoning. It is disabled by default. A paragraph with fewer than 15 units joins the following paragraph with one space. Within an unordered list, an item with fewer than 15 units shares the line with the following item, and every item keeps its blue bullet marker. Each Chinese character and each English word counts as one unit; the layout uses the original content's length. For example, `**Overview**` followed by a separate paragraph displays as **Overview** followed by that paragraph on the same line.
+Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply it to assistant replies and reasoning. It is disabled by default. A paragraph with fewer than 15 units joins the following paragraph with one space. Within a bulleted or numbered list, an item with fewer than 15 units shares the line with the following item. Each item keeps its blue bullet or automatic number, including lists that start from a number other than 1. Each Chinese character and each English word counts as one unit; the layout uses the original content's length. For example, `**Overview**` followed by a separate paragraph displays as **Overview** followed by that paragraph on the same line.
 
-Consecutive short bullet items flow inline and wrap naturally to the available width. Continuation paragraphs join within their item. Paragraphs before and after lists remain separate from the list. Inline formatting and links are preserved. Headings, code blocks, tables, numbered lists, nested list boundaries, and task checkboxes keep their structure. The preference is saved with the preset and included in settings exports, imports, and sync.
+Consecutive short list items flow inline with spacing before each marker and wrap naturally to the available width. Continuation paragraphs join within their item. Paragraphs before and after lists remain separate from the list. Inline formatting and links are preserved. Headings, code blocks, tables, nested list boundaries, and task checkboxes keep their structure. The preference is saved with the preset and included in settings exports, imports, and sync.
 
 ### Claude Prompt Caching
 
