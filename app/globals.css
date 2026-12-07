@@ -522,8 +522,7 @@ body {
 }
 
 @supports (display: inline list-item) {
-  .markdown-body li.markdown-compact-list-item,
-  .markdown-body .markdown-compact-sublist > li:first-child {
+  .markdown-body li.markdown-compact-list-item {
     display: inline list-item;
     list-style-position: inside;
     margin-inline-start: 0.5em;
@@ -534,32 +533,15 @@ body {
     margin-inline-start: -1em;
   }
 
-  .markdown-body li.markdown-compact-list-item > p:first-child,
-  .markdown-body li.markdown-compact-list-parent > p:first-child,
-  .markdown-body .markdown-compact-sublist > li:first-child > p:first-child {
+  .markdown-body li.markdown-compact-list-item > p:first-child {
     display: inline;
     margin: 0;
   }
 
-  .markdown-body li.markdown-compact-list-end::after,
-  .markdown-body .markdown-compact-sublist > li:first-child:not(.markdown-compact-list-item)::after {
+  .markdown-body li.markdown-compact-list-end::after {
     content: '';
     display: block;
     margin-bottom: 0.3em;
-  }
-
-  .markdown-body .markdown-compact-sublist {
-    display: inline;
-    margin: 0;
-    padding-left: 0;
-  }
-
-  .markdown-body .markdown-compact-sublist > li.markdown-compact-list-start {
-    margin-inline-start: 0.5em;
-  }
-
-  .markdown-body .markdown-compact-sublist > li:not(:first-child):not(.markdown-compact-list-item) {
-    margin-inline-start: 1.5rem;
   }
 }
 
