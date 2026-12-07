@@ -38,19 +38,14 @@ function CompactMarkdownOption({ enabled, onChange }: {
   onChange: (enabled: boolean) => void;
 }) {
   return (
-    <label className="flex items-start gap-2 text-base text-slate-700">
+    <label className="flex items-center gap-2 text-base text-slate-700">
       <input
         type="checkbox"
         checked={enabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
+        className="h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
       />
-      <span>
-        <span className="block">Compact Markdown rendering</span>
-        <span className="block text-sm text-slate-500">
-          Join paragraphs and bullet text under 15 Chinese characters or English words with the following paragraph.
-        </span>
-      </span>
+      <span>Compact Markdown rendering</span>
     </label>
   );
 }
