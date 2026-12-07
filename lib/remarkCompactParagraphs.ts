@@ -1,4 +1,4 @@
-import type { ListItem, Nodes, Paragraph, Root } from 'mdast';
+import type { List, ListItem, Nodes, Paragraph, Root } from 'mdast';
 import type { Properties } from 'hast';
 
 function paragraphText(node: Nodes): string | null {
@@ -31,19 +31,39 @@ function isPlainListItem(node: Nodes | undefined): node is ListItem {
     && node.children.length > 0 && node.children.every((child) => child.type === 'paragraph');
 }
 
-function markInlineItem(item: ListItem, startsRow: boolean, endsRow: boolean): void {
-  const properties = (item.data?.hProperties ?? {}) as Properties;
+function addClasses(node: Nodes, ...names: string[]): void {
+  const properties = (node.data?.hProperties ?? {}) as Properties;
   const existingClasses = properties.className;
   const classes = new Set(Array.isArray(existingClasses)
     ? existingClasses.map(String)
     : String(existingClasses ?? '').split(/\s+/).filter(Boolean));
-  classes.add('markdown-compact-list-item');
-  if (startsRow) classes.add('markdown-compact-list-start');
-  if (endsRow) classes.add('markdown-compact-list-end');
-  item.data = {
-    ...item.data,
+  names.forEach((name) => classes.add(name));
+  node.data = {
+    ...node.data,
     hProperties: { ...properties, className: [...classes] },
   };
+}
+
+function markInlineItem(item: ListItem, startsRow: boolean, endsRow: boolean): void {
+  const classes = ['markdown-compact-list-item'];
+  if (startsRow) classes.push('markdown-compact-list-start');
+  if (endsRow) classes.push('markdown-compact-list-end');
+  addClasses(item, ...classes);
+}
+
+function inlineSublist(item: ListItem): List | undefined {
+  if (typeof item.checked === 'boolean') return undefined;
+  const [label, sublist] = item.children;
+  if (label?.type !== 'paragraph' || !isShortText(label) || sublist?.type !== 'list') {
+    return undefined;
+  }
+
+  const firstItem = sublist.children[0];
+  if (!firstItem) return undefined;
+  const canInline = isPlainListItem(firstItem)
+    ? paragraphText(firstItem) !== null
+    : inlineSublist(firstItem) !== undefined;
+  return canInline ? sublist : undefined;
 }
 
 function joinParagraphs(current: Paragraph, next: Paragraph): void {
@@ -70,6 +90,8 @@ function compactParagraphs(node: Nodes): void {
     return;
   }
 
+  const sublist = node.type === 'listItem' ? inlineSublist(node) : undefined;
+
   // Work backwards so joins use each original paragraph's length.
   for (let index = node.children.length - 1; index >= 0; index--) {
     const current = node.children[index];
@@ -84,6 +106,11 @@ function compactParagraphs(node: Nodes): void {
       joinParagraphs(current, next);
       node.children.splice(index + 1, 1);
     }
+  }
+
+  if (sublist) {
+    addClasses(node, 'markdown-compact-list-parent');
+    addClasses(sublist, 'markdown-compact-sublist');
   }
 }
 
