@@ -114,7 +114,7 @@ Create reusable assistant configurations:
    - **System Prompt**: Set the assistant's behavior
    - **Request API**: Choose `Chat Completions API` or `Responses API` for this preset
    - **Enable Web Search**: Allow the model to search the web when using `Responses API` with an OpenAI or OpenRouter API configuration
-   - **Compact Markdown rendering**: Join short paragraphs and bullet text with the following paragraph, separated by one space. Disabled by default
+   - **Compact Markdown rendering**: Join short paragraphs with the next paragraph and short bullet items with the next item in the same list, separated by one space. Disabled by default
    - **Send requests via Vercel server proxy**: When enabled, requests are sent to the app's `/api/chat/completions` route first and then forwarded server-side
    - **Parameters**: Add model parameters like temperature, max_tokens, etc.
 
@@ -128,9 +128,9 @@ To customize OpenRouter search, add a `tools` array in Model Parameters, for exa
 
 ### Compact Markdown Rendering
 
-Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply it to assistant replies and reasoning. It is disabled by default. A paragraph or bullet item with fewer than 15 units joins the following paragraph or bullet item, separated by one space. Each Chinese character and each English word counts as one unit; each join uses the original content's length. For example, `**Overview**` followed by a separate paragraph displays as **Overview** followed by that paragraph on the same line.
+Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply it to assistant replies and reasoning. It is disabled by default. A paragraph with fewer than 15 units joins the following paragraph. Within an unordered list, an item with fewer than 15 units joins the following item. Joined content is separated by one space. Each Chinese character and each English word counts as one unit; each join uses the original content's length. For example, `**Overview**` followed by a separate paragraph displays as **Overview** followed by that paragraph on the same line.
 
-Consecutive short bullets form one bullet: `- Apples` followed by `- Pears` displays as **•** Apples Pears. Continuation paragraphs join within their item, and a paragraph immediately after an unordered list joins its final short item. Inline formatting and links are preserved. Headings, code blocks, tables, numbered lists, nested list boundaries, and task checkboxes keep their structure. The preference is saved with the preset and included in settings exports, imports, and sync.
+Consecutive short bullets form one bullet: `- Apples` followed by `- Pears` displays as **•** Apples Pears. Continuation paragraphs join within their item. Paragraphs before and after lists remain separate from the list. Inline formatting and links are preserved. Headings, code blocks, tables, numbered lists, nested list boundaries, and task checkboxes keep their structure. The preference is saved with the preset and included in settings exports, imports, and sync.
 
 ### Claude Prompt Caching
 

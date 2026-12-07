@@ -31,21 +31,7 @@ function isPlainListItem(node: Nodes | undefined): node is ListItem {
 }
 
 function isShortBlock(node: Nodes): boolean {
-  if (node.type === 'paragraph' || isPlainListItem(node)) return isShortText(node);
-  if (node.type !== 'list' || node.ordered) return false;
-
-  const lastItem = node.children[node.children.length - 1];
-  return isPlainListItem(lastItem) && isShortText(lastItem);
-}
-
-function trailingParagraph(node: Nodes): Paragraph | undefined {
-  if (node.type === 'paragraph') return node;
-  if (node.type !== 'list' || node.ordered) return undefined;
-
-  const lastItem = node.children[node.children.length - 1];
-  if (!isPlainListItem(lastItem)) return undefined;
-  const lastChild = lastItem.children[lastItem.children.length - 1];
-  return lastChild.type === 'paragraph' ? lastChild : undefined;
+  return (node.type === 'paragraph' || isPlainListItem(node)) && isShortText(node);
 }
 
 function joinParagraphs(current: Paragraph, next: Paragraph): void {
@@ -55,7 +41,7 @@ function joinParagraphs(current: Paragraph, next: Paragraph): void {
 function compactParagraphs(node: Nodes): void {
   if (!('children' in node)) return;
 
-  // Work backwards so each decision uses the original paragraph's length.
+  // Work backwards so joins use the original paragraph or list item's length.
   for (let index = node.children.length - 1; index >= 0; index--) {
     const current = node.children[index];
     const next = node.children[index + 1];
@@ -77,13 +63,11 @@ function compactParagraphs(node: Nodes): void {
       continue;
     }
 
-    const paragraph = trailingParagraph(current);
-
     if (
-      isShort && paragraph && next?.type === 'paragraph' && paragraphText(next) !== null
-      && (current.type !== 'list' || node.type !== 'listItem')
+      isShort && current.type === 'paragraph' && next?.type === 'paragraph'
+      && paragraphText(next) !== null
     ) {
-      joinParagraphs(paragraph, next);
+      joinParagraphs(current, next);
       node.children.splice(index + 1, 1);
     }
   }
