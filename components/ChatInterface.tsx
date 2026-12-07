@@ -302,6 +302,24 @@ export default function ChatInterface({
     };
   }, [conversation]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const reloadPreset = async () => {
+      const preset = conversation?.assistantPresetId
+        ? await getAssistantPreset(conversation.assistantPresetId)
+        : null;
+      if (!cancelled) {
+        setAssistantPreset(preset || null);
+      }
+    };
+
+    window.addEventListener('settingsUpdated', reloadPreset);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('settingsUpdated', reloadPreset);
+    };
+  }, [conversation?.assistantPresetId]);
+
   function scrollToBottom(behavior: ScrollBehavior = 'smooth') {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -1877,6 +1895,7 @@ export default function ChatInterface({
               onEdit={handleEditMessage}
               onRegenerate={handleRegenerate}
               assistantName={assistantPreset?.name}
+              compactMarkdown={currentPreset?.compactMarkdown === true}
               streamingMessageId={isLoading ? messages[messages.length - 1]?.id : undefined}
             />
           </div>

@@ -113,6 +113,7 @@ export interface AssistantPreset {
   parameters: ModelParameters;
   requestApi?: RequestApi;
   enableWebSearch?: boolean;
+  compactMarkdown?: boolean;
   useVercelServerProxy?: boolean;
   isVisible?: boolean;
   createdAt: number;

@@ -47,11 +47,12 @@ export default function RawResponseModal({
     >
       <div className="flex max-h-[85vh] w-[min(94vw,980px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
-          <div className="text-sm font-semibold text-slate-900">模型原始响应体</div>
+          <div className="text-sm font-semibold text-slate-900">Model raw response body</div>
           <button
             onClick={onClose}
             className="ui-icon-btn"
-            title="关闭"
+            title="Close"
+            aria-label="Close raw response"
           >
             <X className="w-4 h-4" />
           </button>
@@ -62,7 +63,7 @@ export default function RawResponseModal({
               {rawResponse}
             </pre>
           ) : (
-            <div className="text-sm text-slate-500">暂无原始响应数据</div>
+            <div className="text-sm text-slate-500">No raw response data available</div>
           )}
         </div>
       </div>

@@ -14,6 +14,7 @@ A local-first chat interface for OpenAI-compatible chat APIs. The app is built w
   - Reasoning text, token usage, and raw streamed response inspection when provided by the upstream API
   - Multiple image uploads and clipboard paste, with automatic resizing before sending
   - Markdown rendering with LaTeX math support
+  - Optional compact Markdown rendering per assistant preset
   - Syntax highlighting for code blocks
 - **Conversation Management**: Save, search, rename, restore, edit, regenerate, and delete conversations with history
 - **Customizable Parameters**: Set model parameters like `temperature`, `max_tokens`, `top_p`, and provider-specific fields per preset
@@ -113,6 +114,7 @@ Create reusable assistant configurations:
    - **System Prompt**: Set the assistant's behavior
    - **Request API**: Choose `Chat Completions API` or `Responses API` for this preset
    - **Enable Web Search**: Allow the model to search the web when using `Responses API` with an OpenAI or OpenRouter API configuration
+   - **Compact Markdown rendering**: Join short paragraphs and bullet text with the following paragraph, separated by one space. Disabled by default
    - **Send requests via Vercel server proxy**: When enabled, requests are sent to the app's `/api/chat/completions` route first and then forwarded server-side
    - **Parameters**: Add model parameters like temperature, max_tokens, etc.
 
@@ -123,6 +125,12 @@ For example, use Base URL `https://openrouter.ai/api/v1` with model `openai/gpt-
 When the model searches, a Web Search panel shows the progress, search terms, and page-reading activity supplied by the provider above the answer. Search activity is saved with the conversation. Citations appear as clickable links, preserving source links already present in the answer. The Web Search preference is included in settings exports and imports and works with direct requests and the Vercel server proxy.
 
 To customize OpenRouter search, add a `tools` array in Model Parameters, for example `[{ "type": "openrouter:web_search", "parameters": { "engine": "exa", "max_results": 3 } }]`. The app preserves that tool's configuration and any other tools in the array.
+
+### Compact Markdown Rendering
+
+Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply it to assistant replies and reasoning. It is disabled by default. A paragraph or bullet item's text joins the paragraph immediately below it when its length is under 15, counting each Chinese character and each English word as one unit. For example, `**Overview**` followed by a separate paragraph appears as **Overview** followed by that paragraph on the same line, separated by one space.
+
+Bullet continuations join within their item. A paragraph immediately after an unordered list also joins its final item when that item's text is short: `- **Overview**` followed by a paragraph containing `Details here.` becomes one bullet displaying **Overview** Details here. Bullet markers, inline formatting, and links are preserved; headings, code blocks, and tables keep their block layout. The preference is saved with the preset and included in settings exports, imports, and sync.
 
 ### Claude Prompt Caching
 

@@ -71,6 +71,7 @@ const sanitizeAssistantPresets = (rawPresets: unknown): AssistantPreset[] => {
       parameters: parameters as AssistantPreset['parameters'],
       requestApi: normalizeRequestApi(preset.requestApi),
       enableWebSearch: preset.enableWebSearch === true,
+      compactMarkdown: preset.compactMarkdown === true,
       useVercelServerProxy: preset.useVercelServerProxy === true,
       isVisible: preset.isVisible !== false,
       createdAt: typeof preset.createdAt === 'number' ? preset.createdAt : Date.now(),

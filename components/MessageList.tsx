@@ -13,6 +13,7 @@ interface MessageListProps {
   onEdit: (id: string, content: string) => void;
   onRegenerate: (id: string) => void;
   assistantName?: string;
+  compactMarkdown?: boolean;
   streamingMessageId?: string;
 }
 

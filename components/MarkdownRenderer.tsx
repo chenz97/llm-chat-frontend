@@ -8,12 +8,14 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
+import remarkCompactParagraphs from '@/lib/remarkCompactParagraphs';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
+  compact?: boolean;
 }
 
 function extractTextFromNode(node: ReactNode): string {
@@ -207,6 +209,7 @@ function normalizeMathDelimiters(source: string): string {
 }
 
 const remarkPlugins = [remarkGfm, remarkMath];
+const compactRemarkPlugins = [...remarkPlugins, remarkCompactParagraphs];
 const rehypePlugins = [rehypeKatex, rehypeHighlight];
 
 // Strip the hast `node` prop so it is not spread onto DOM elements.
@@ -232,11 +235,11 @@ const markdownComponents: Components = {
   },
 };
 
-function MarkdownRenderer({ content, className = '' }: MarkdownRendererProps) {
+function MarkdownRenderer({ content, className = '', compact = false }: MarkdownRendererProps) {
   return (
     <div className={`markdown-body ${className}`.trim()}>
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
+        remarkPlugins={compact ? compactRemarkPlugins : remarkPlugins}
         rehypePlugins={rehypePlugins}
         components={markdownComponents}
       >

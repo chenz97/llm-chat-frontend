@@ -33,10 +33,11 @@ interface MessageProps {
   onEdit?: (id: string, newContent: string) => void;
   onRegenerate?: (id: string) => void;
   assistantName?: string;
+  compactMarkdown?: boolean;
   isStreaming?: boolean;
 }
 
-export default function Message({ message, onEdit, onRegenerate, assistantName, isStreaming = false }: MessageProps) {
+export default function Message({ message, onEdit, onRegenerate, assistantName, compactMarkdown = false, isStreaming = false }: MessageProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
   const [copied, setCopied] = useState(false);
@@ -259,8 +260,8 @@ export default function Message({ message, onEdit, onRegenerate, assistantName, 
           type="button"
           onClick={() => onRegenerate?.(message.id)}
           className={actionButtonClass}
-          title="重新生成"
-          aria-label="重新生成"
+          title="Regenerate"
+          aria-label="Regenerate"
         >
           <RotateCw className="h-3.5 w-3.5" />
         </button>
@@ -270,8 +271,8 @@ export default function Message({ message, onEdit, onRegenerate, assistantName, 
           type="button"
           onClick={() => setIsRawOpen(true)}
           className={actionButtonClass}
-          title="查看原始响应体"
-          aria-label="查看原始响应体"
+          title="View raw response body"
+          aria-label="View raw response body"
         >
           <FileText className="h-3.5 w-3.5" />
         </button>
@@ -451,13 +452,14 @@ export default function Message({ message, onEdit, onRegenerate, assistantName, 
                     <MarkdownRenderer
                       content={reasoning}
                       className="markdown-body-reasoning"
+                      compact={compactMarkdown}
                     />
                   </div>
                 )}
               </div>
             )}
             {hasContent ? (
-              <MarkdownRenderer content={displayContent} />
+              <MarkdownRenderer content={displayContent} compact={compactMarkdown} />
             ) : showTyping ? (
               <div className="typing-dots" aria-label="Generating"><span /><span /><span /></div>
             ) : streamNotice || isStreaming || webSearchCalls.length > 0 ? null : (

@@ -33,6 +33,28 @@ const getRequestApiLabel = (value?: RequestApi): string => (
   || 'Chat Completions API'
 );
 
+function CompactMarkdownOption({ enabled, onChange }: {
+  enabled: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2 text-base text-slate-700">
+      <input
+        type="checkbox"
+        checked={enabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
+      />
+      <span>
+        <span className="block">Compact Markdown rendering</span>
+        <span className="block text-sm text-slate-500">
+          Join paragraphs and bullet text under 15 Chinese characters or English words with the following paragraph.
+        </span>
+      </span>
+    </label>
+  );
+}
+
 export default function AssistantPresetManager() {
   const [presets, setPresets] = useState<AssistantPreset[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -164,6 +186,7 @@ export default function AssistantPresetManager() {
       parameters: {},
       requestApi: 'chat_completions',
       enableWebSearch: false,
+      compactMarkdown: false,
       useVercelServerProxy: false,
       isVisible: true,
       createdAt: Date.now(),
@@ -188,6 +211,7 @@ export default function AssistantPresetManager() {
       parameters: formData.parameters || {},
       requestApi: normalizeRequestApi(formData.requestApi),
       enableWebSearch: formData.enableWebSearch === true,
+      compactMarkdown: formData.compactMarkdown === true,
       useVercelServerProxy: formData.useVercelServerProxy === true,
       isVisible: formData.isVisible !== false,
       createdAt: formData.createdAt || Date.now(),
@@ -469,6 +493,11 @@ export default function AssistantPresetManager() {
                   Enable Web Search
                 </label>
 
+                <CompactMarkdownOption
+                  enabled={formData.compactMarkdown === true}
+                  onChange={(enabled) => setFormData({ ...formData, compactMarkdown: enabled })}
+                />
+
                 <label className="flex items-center gap-2 text-base text-slate-700">
                   <input
                     type="checkbox"
@@ -591,6 +620,9 @@ export default function AssistantPresetManager() {
                       </p>
                       {preset.enableWebSearch && (
                         <p className="text-[15px] text-slate-500 mt-0.5">Web Search: Enabled</p>
+                      )}
+                      {preset.compactMarkdown && (
+                        <p className="text-[15px] text-slate-500 mt-0.5">Compact Markdown: Enabled</p>
                       )}
                       <p className="text-[15px] text-slate-500 mt-0.5">
                         Request mode: {preset.useVercelServerProxy ? 'Vercel proxy' : 'Browser direct'}
@@ -738,6 +770,11 @@ export default function AssistantPresetManager() {
                 />
                 Enable Web Search
               </label>
+
+              <CompactMarkdownOption
+                enabled={formData.compactMarkdown === true}
+                onChange={(enabled) => setFormData({ ...formData, compactMarkdown: enabled })}
+              />
 
               <label className="flex items-center gap-2 text-base text-slate-700">
                 <input
