@@ -521,6 +521,29 @@ body {
   color: #60a5fa;
 }
 
+@supports (display: inline list-item) {
+  .markdown-body li.markdown-compact-list-item {
+    display: inline list-item;
+    list-style-position: inside;
+    margin-bottom: 0;
+  }
+
+  .markdown-body li.markdown-compact-list-start {
+    margin-inline-start: -1em;
+  }
+
+  .markdown-body li.markdown-compact-list-item > p:first-child {
+    display: inline;
+    margin: 0;
+  }
+
+  .markdown-body li.markdown-compact-list-end::after {
+    content: '';
+    display: block;
+    margin-bottom: 0.3em;
+  }
+}
+
 .markdown-body strong {
   font-weight: 600;
   color: var(--text-strong);

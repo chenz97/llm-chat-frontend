@@ -1,4 +1,5 @@
 import type { ListItem, Nodes, Paragraph, Root } from 'mdast';
+import type { Properties } from 'hast';
 
 function paragraphText(node: Nodes): string | null {
   if (['image', 'imageReference', 'html'].includes(node.type)) {
@@ -30,8 +31,19 @@ function isPlainListItem(node: Nodes | undefined): node is ListItem {
     && node.children.length > 0 && node.children.every((child) => child.type === 'paragraph');
 }
 
-function isShortBlock(node: Nodes): boolean {
-  return (node.type === 'paragraph' || isPlainListItem(node)) && isShortText(node);
+function markInlineItem(item: ListItem, startsRow: boolean, endsRow: boolean): void {
+  const properties = (item.data?.hProperties ?? {}) as Properties;
+  const existingClasses = properties.className;
+  const classes = new Set(Array.isArray(existingClasses)
+    ? existingClasses.map(String)
+    : String(existingClasses ?? '').split(/\s+/).filter(Boolean));
+  classes.add('markdown-compact-list-item');
+  if (startsRow) classes.add('markdown-compact-list-start');
+  if (endsRow) classes.add('markdown-compact-list-end');
+  item.data = {
+    ...item.data,
+    hProperties: { ...properties, className: [...classes] },
+  };
 }
 
 function joinParagraphs(current: Paragraph, next: Paragraph): void {
@@ -41,27 +53,29 @@ function joinParagraphs(current: Paragraph, next: Paragraph): void {
 function compactParagraphs(node: Nodes): void {
   if (!('children' in node)) return;
 
-  // Work backwards so joins use the original paragraph or list item's length.
+  if (node.type === 'list' && !node.ordered) {
+    // Capture item lengths before compacting paragraphs inside each item.
+    const joinsNext = node.children.map((item, index) => {
+      const next = node.children[index + 1];
+      return isPlainListItem(item) && isShortText(item)
+        && isPlainListItem(next) && paragraphText(next) !== null;
+    });
+    node.children.forEach(compactParagraphs);
+    node.children.forEach((item, index) => {
+      const joinsPrevious = joinsNext[index - 1] === true;
+      if (joinsPrevious || joinsNext[index]) {
+        markInlineItem(item, !joinsPrevious, !joinsNext[index]);
+      }
+    });
+    return;
+  }
+
+  // Work backwards so joins use each original paragraph's length.
   for (let index = node.children.length - 1; index >= 0; index--) {
     const current = node.children[index];
     const next = node.children[index + 1];
-    const isShort = isShortBlock(current);
+    const isShort = current.type === 'paragraph' && isShortText(current);
     compactParagraphs(current);
-
-    if (
-      node.type === 'list' && !node.ordered && isShort
-      && isPlainListItem(current) && isPlainListItem(next)
-      && paragraphText(next) !== null
-    ) {
-      const currentParagraph = current.children[current.children.length - 1];
-      const nextParagraph = next.children[0];
-      if (currentParagraph.type === 'paragraph' && nextParagraph.type === 'paragraph') {
-        joinParagraphs(currentParagraph, nextParagraph);
-        current.children.push(...next.children.slice(1));
-        node.children.splice(index + 1, 1);
-      }
-      continue;
-    }
 
     if (
       isShort && current.type === 'paragraph' && next?.type === 'paragraph'
