@@ -1,6 +1,7 @@
 export interface ChatDeepLinkAction {
   prompt: string;
   autoSend: boolean;
+  webSearchEnabled?: boolean;
 }
 
 function parseHashParams(hash: string): URLSearchParams {
@@ -19,20 +20,18 @@ export function parseChatDeepLinkAction(urlValue: string): ChatDeepLinkAction | 
     return null;
   }
 
-  const searchPrompt = url.searchParams.get('prompt');
-  const hashParams = parseHashParams(url.hash);
-  const prompt = (searchPrompt ?? hashParams.get('prompt') ?? '').trim();
+  const params = url.searchParams.has('prompt') ? url.searchParams : parseHashParams(url.hash);
+  const prompt = params.get('prompt')?.trim();
 
   if (!prompt) {
     return null;
   }
 
-  const autoSendValue = searchPrompt !== null
-    ? url.searchParams.get('autoSend')
-    : hashParams.get('autoSend');
+  const webSearch = params.get('webSearch');
 
   return {
     prompt,
-    autoSend: autoSendValue === '1',
+    autoSend: params.get('autoSend') === '1',
+    ...(webSearch === '1' || webSearch === '0' ? { webSearchEnabled: webSearch === '1' } : {}),
   };
 }

@@ -154,6 +154,14 @@ Notes:
 3. Type your message or upload an image
 4. Press Enter or click the send arrow, or click the waveform button in the composer to start voice-call mode with a compatible Chat Completions audio model
 
+### Open a chat from a link
+
+Use `?prompt=Hello%20world` to fill the composer. Add `autoSend=1` to send the prompt once the conversation and API configuration are ready.
+
+For example, `/?prompt=Latest%20space%20news&autoSend=1&webSearch=1` enables Web Search for the new conversation before sending the first message. Use an OpenAI or OpenRouter Responses API preset with Web Search support. Set `webSearch=0` to turn search off for this conversation or omit the parameter to keep the preset default.
+
+You can also put the parameters after `#`. Keep all options together with `prompt`. A prompt in the query string takes precedence over the fragment.
+
 ### Conversation Web Search and Reasoning Controls
 
 Use the **globe icon** in the composer toolbar to toggle the current conversation's Web Search preference. Blue indicates that search is on. It starts from the selected preset's **Enable Web Search** value and uses the same OpenAI/OpenRouter Responses search integration.

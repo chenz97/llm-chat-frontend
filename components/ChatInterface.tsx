@@ -231,27 +231,16 @@ export default function ChatInterface({
       });
 
       const loadConfig = async () => {
-        const config = await getApiConfig(conversation.apiConfigId);
+        const [config, preset] = await Promise.all([
+          getApiConfig(conversation.apiConfigId),
+          conversation.assistantPresetId ? getAssistantPreset(conversation.assistantPresetId) : null,
+        ]);
         if (!cancelled) {
+          setAssistantPreset(preset ?? null);
           setApiConfig(config || null);
         }
       };
       void loadConfig();
-
-      if (conversation.assistantPresetId) {
-        const presetId = conversation.assistantPresetId;
-        const loadPreset = async () => {
-          const preset = await getAssistantPreset(presetId);
-          if (!cancelled) {
-            setAssistantPreset(preset || null);
-          }
-        };
-        void loadPreset();
-      } else {
-        scheduleStateSync(() => {
-          setAssistantPreset(null);
-        });
-      }
     } else {
       scheduleStateSync(() => {
         setMessages([]);
@@ -1707,7 +1696,7 @@ export default function ChatInterface({
   });
 
   useEffect(() => {
-    if (deepLinkActionHandledRef.current || !conversation || !apiConfig) {
+    if (deepLinkActionHandledRef.current || !conversation || apiConfig?.id !== conversation.apiConfigId) {
       return;
     }
 
@@ -1716,8 +1705,16 @@ export default function ChatInterface({
       return;
     }
 
-    deepLinkActionHandledRef.current = true;
     const timer = window.setTimeout(() => {
+      if (deepLinkActionHandledRef.current || activeConversationIdRef.current !== conversation.id) return;
+      deepLinkActionHandledRef.current = true;
+
+      if (action.webSearchEnabled !== undefined) {
+        // The first request snapshots this ref before React renders the updated toolbar.
+        const options = { ...conversationOptionsRef.current, webSearchEnabled: action.webSearchEnabled };
+        conversationOptionsRef.current = options;
+        setConversationOptions(options);
+      }
       setInput(action.prompt);
 
       if (action.autoSend) {

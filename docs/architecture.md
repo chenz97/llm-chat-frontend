@@ -26,9 +26,9 @@ Primary top-level directories:
 
 The page can also be opened with chat deep-link parameters that are consumed by
 `components/ChatInterface.tsx` after startup restoration is complete. The
-supported parameters are `prompt=<text>` for filling the composer and
-`autoSend=1` for immediately sending that prompt through the normal chat submit
-flow.
+composer accepts `prompt=<text>` and an optional conversation-level Web Search
+override (`webSearch=1` or `webSearch=0`). Adding `autoSend=1` sends the prompt
+through the normal chat submit flow.
 
 The page composes four major UI areas:
 
@@ -94,10 +94,11 @@ The end-to-end chat path runs through `components/ChatInterface.tsx`, `lib/respo
 `lib/conversationOptions.ts` resolves preset defaults and conversation overrides for Web Search and reasoning effort. It normalizes custom parameters and maps Chat Completions reasoning fields into the Responses format. The composer saves explicit choices immediately and captures them for each outgoing text or audio request. Presets remain reusable defaults for new conversations.
 
 `lib/chatDeepLink.ts` contains the parser for URL-driven chat actions. It
-normalizes `prompt` and `autoSend` from either query string or hash parameters,
-ignores empty prompts, and lets query-string values take precedence over hash
-values. `ChatInterface` applies the parsed action once per page load only after
-both the active conversation and API configuration are available.
+reads `prompt`, `autoSend`, and `webSearch` from the same parameter set, preferring
+the query string if it contains `prompt`. Empty prompts are ignored.
+`ChatInterface` applies the action once per page load when the conversation and
+its API configuration are ready. It updates the options ref and toolbar before
+submission so the first request and the saved conversation share the override.
 
 Flow for a normal message:
 
