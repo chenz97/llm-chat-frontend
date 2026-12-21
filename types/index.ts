@@ -46,19 +46,23 @@ export interface ResponsesInputMessage {
   content: string | ResponsesInputContent[];
 }
 
-export interface ResponsesOutputMessage {
-  type: 'message';
-  role: 'assistant';
-  id: string;
-  status: 'completed';
-  content: { type: 'output_text'; text: string; annotations: unknown[] }[];
+export interface ResponsesOutputItem {
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface ResponsesHistory {
+  apiConfigId: string;
+  endpoint: string;
+  model: string;
+  output: ResponsesOutputItem[];
 }
 
 export interface ResponsesRequest {
   model: string;
-  input: (ResponsesInputMessage | ResponsesOutputMessage)[];
+  input: (ResponsesInputMessage | ResponsesOutputItem)[];
   instructions?: string;
-  previous_response_id?: string;
+  store?: false;
   stream?: boolean;
   [key: string]: unknown;
 }
@@ -135,7 +139,7 @@ export interface ChatMessage {
   content: string;
   reasoning?: string;
   reasoningDetails?: ReasoningDetail[];
-  responseId?: string;
+  responsesHistory?: ResponsesHistory;
   urlCitations?: UrlCitation[];
   webSearchCalls?: WebSearchCall[];
   audioRecords?: AudioRecord[];

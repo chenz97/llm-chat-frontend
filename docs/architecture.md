@@ -104,9 +104,9 @@ Flow for a normal message:
 
 1. `ChatInterface` collects user text and zero or more uploaded image data URLs.
 2. The component persists a pending assistant placeholder message so the conversation exists before streaming completes.
-3. `ChatInterface` resolves the selected preset request API mode. Chat Completions sends `messages` with the preset system prompt as a system message. Responses sends `input` with the preset system prompt as `instructions`. OpenRouter Responses requests include the full conversation history. Other Responses providers use `previous_response_id` and incremental input when the latest assistant message has a saved response ID.
-4. Both request builders emit one text item plus one image item per attached user image. `lib/api.ts` sends the body to `/chat/completions` or `/responses`, either directly or through the server proxy. If a Responses endpoint returns HTTP 400 reporting that `previous_response_id` is unsupported, `lib/api.ts` retries with the conversation history.
-5. `lib/api.ts` parses SSE `data:` lines, extracts assistant content, best-effort reasoning text, reasoning details, token usage, provider metadata, and Responses `response.id`, then feeds incremental callbacks back into `ChatInterface`. `ChatInterface` merges repeated reasoning-detail chunks into stable blocks, and later chat-completions requests normalize saved reasoning metadata again before replaying only assistant turns that completed normally and still carry the required signatures.
+3. `ChatInterface` resolves the preset request API. Chat Completions sends `messages` with the system prompt as a system message. Responses sends the preset prompt as `instructions`, replays the local history in `input` and forces `store: false`.
+4. Both builders reuse the saved image data URLs. The app resizes individual uploads once. `lib/api.ts` applies web search and cache settings and sends the body directly or via the server proxy.
+5. `lib/api.ts` parses SSE events for text, reasoning, token usage, provider metadata and completed Responses output. `ChatInterface` saves Responses items with their source configuration, endpoint and model. Chat Completions keeps separate reasoning details and checks replay signatures.
 6. `ChatInterface` updates in-memory messages, serializes partial conversation writes and keeps only the latest queued update, flushes pending persistence when the page is backgrounded, and performs a final full save when streaming completes, is stopped, or fails mid-stream.
 
 Flow for a voice-call turn:

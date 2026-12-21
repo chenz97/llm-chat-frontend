@@ -118,7 +118,9 @@ Create reusable assistant configurations:
    - **Send requests via Vercel server proxy**: When enabled, requests are sent to the app's `/api/chat/completions` route first and then forwarded server-side
    - **Parameters**: Add model parameters like temperature, max_tokens, etc.
 
-OpenRouter Responses requests include the conversation history on every turn, so Claude and other models can use earlier messages and images. See [OpenRouter's guide to multi-turn Responses requests](https://openrouter.ai/docs/api_reference/responses/basic-usage#multiple-turn-conversations).
+All Responses presets send the conversation history in `input` with `store: false`. These fields override preset values. The app omits `previous_response_id` and `conversation` even when configured. See the [OpenAI](https://developers.openai.com/api/docs/guides/conversation-state) and [OpenRouter](https://openrouter.ai/docs/api_reference/responses/basic-usage#multiple-turn-conversations) guides to manual history.
+
+Completed turns keep their output items in IndexedDB. With the same API configuration, endpoint and model, the app replays compatible items in order, including encrypted reasoning, assistant phases and web searches. The model controls reasoning reuse. Older replies, interrupted turns and incompatible outputs use the visible answer. Editing a message clears saved replay items from that point onward.
 
 For example, use Base URL `https://openrouter.ai/api/v1` with model `openai/gpt-5.2`, select `Responses API`, enable `Web Search`, and ask "What are today's main technology news stories?" OpenAI configurations use `https://api.openai.com/v1`. Both providers also accept the full `/responses` endpoint as the Base URL. The app selects `openrouter:web_search` for OpenRouter and `web_search` for OpenAI. See the [OpenRouter Web Search documentation](https://openrouter.ai/docs/guides/features/server-tools/web-search) for supported search parameters.
 
@@ -132,7 +134,11 @@ Enable **Compact Markdown rendering** in Settings → Assistant Presets to apply
 
 Consecutive short sibling items flow inline with spacing before each marker and wrap naturally to the available width. Each nesting level preserves its indentation and lays out its own sibling items, covering bulleted and numbered lists in any combination. Parent text and its child list occupy separate lines. Continuation paragraphs join within their item. Paragraphs before and after lists remain separate from the list. Inline formatting, links, headings, code blocks, tables, and task checkboxes keep their structure. The preference is saved with the preset and included in settings exports, imports, and sync.
 
-### Claude Prompt Caching
+### Prompt Caching
+
+Responses requests use the conversation ID as OpenAI's `prompt_cache_key` or OpenRouter's `session_id`. Preset routing keys take precedence. Other endpoints receive no automatic routing key. Keep the model, instructions, tools and earlier messages stable to maximize prefix reuse. A cache hit depends on the provider, model and prompt length.
+
+#### Claude on OpenRouter
 
 Claude requests to `https://openrouter.ai/api/v1` automatically include `"cache_control": { "type": "ephemeral" }`. Recognized model IDs include `claude-*` and `anthropic/claude-*`, with an optional leading `~` for aliases. This enables a rolling cache of the conversation history in both Chat Completions and Responses mode, with direct requests or the Vercel server proxy. Existing cache controls and explicit block breakpoints take precedence.
 
@@ -216,7 +222,7 @@ To send images with your messages:
 3. Images above 2048 pixels on the longest side or 1 MiB are automatically resized in proportion. Resized images are saved as JPEG with a white background; smaller images retain their original format. Wait for the previews to appear before sending
 4. Type your text prompt and send
 
-Image requests are kept within 4 MiB of JSON, including base64 encoding, conversation history, and proxy fields when enabled. Images are resized further when needed, including images in older conversations and regenerated requests. The saved conversation keeps its existing images. Requests whose text and other content exceed the budget show an error before sending.
+Each upload is processed once. Follow-ups and regenerations send the saved images unchanged, including images from older conversations. The app imposes no combined request size limit. Large histories may exceed proxy or provider limits. If the proxy rejects a large request, try a direct connection or a shorter conversation.
 
 ## Technology Stack
 
@@ -294,7 +300,7 @@ llm-chat-frontend/
 │   ├── conversationOptions.ts # Conversation defaults, overrides, and request parameters
 │   ├── errorUtils.ts     # Error normalization helpers
 │   ├── imageUtils.ts     # Image decoding and proportional resizing
-│   ├── imageRequest.ts   # Image and complete request size budgets
+│   ├── responsesRequest.ts # Stateless Responses history and request construction
 │   └── storage.ts        # IndexedDB and browser storage management
 ├── scripts/              # Local debug helpers
 │   └── debug_chat_completion.py

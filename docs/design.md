@@ -9,7 +9,7 @@ Stable persisted entities:
 - `ApiConfig`: provider definition with `id`, `name`, `baseUrl`, `apiKey`, `models`, and `createdAt`.
 - `AssistantPreset`: reusable assistant definition with optional `apiConfigId`, fixed `modelId`, `systemPrompt`, arbitrary `parameters`, optional `requestApi`, optional `useVercelServerProxy`, optional `isVisible`, and `createdAt`.
 - `Conversation`: a persisted chat thread with `apiConfigId`, optional `assistantPresetId`, optional `modelIdOverride`, optional `webSearchEnabled` and `reasoningEffort` overrides, message list, and timestamps.
-- `ChatMessage`: individual message record with `role`, `content`, optional `audioRecords`, optional `imageUrls`, legacy optional `imageUrl`, optional reasoning fields, optional Responses `responseId`, optional usage, optional raw response, and timestamps.
+- `ChatMessage`: individual message record with `role`, `content`, optional `audioRecords`, optional `imageUrls`, legacy optional `imageUrl`, optional reasoning fields, optional `responsesHistory` with source and output items, optional usage, optional raw response, and timestamps.
 - `AudioRecord`: saved audio payload with role, MIME type, OpenAI-supported format, base64 data, optional duration, optional provider audio ID, and creation time.
 - `SettingsExport`: portable JSON envelope for settings backup and restore.
 - `SettingsSyncConfig`: local-only encrypted GitHub sync preference containing the browser-stored token, private repository, and file path.
@@ -71,8 +71,8 @@ Request resolution rules:
 - Chat-completions requests always add or merge `stream_options.include_usage = true` so providers that support it can return token metrics during or after streaming.
 - Persisted assistant reasoning metadata is replayed in outbound chat-completions history only when it comes from a normally completed assistant turn and still contains the required replay signatures after normalization. Interrupted or failed turns keep their reasoning metadata for local display/debug use, but that incomplete state is not replayed upstream.
 - Responses requests map the preset `systemPrompt` to `instructions`, translate `max_tokens` to `max_output_tokens` when the preset supplies no explicit Responses value, translate top-level `reasoning_effort` into `reasoning.effort`, and omit Chat Completions `stream_options`.
-- OpenRouter Responses requests replay the current conversation history in `input`, including user images and earlier assistant replies with `output_text` content. The request builder omits `previous_response_id` and drops `store: true` when a preset supplies it.
-- Other Responses endpoints can continue from a saved `responseId` on the latest assistant message using `previous_response_id` and incremental input. If the endpoint returns HTTP 400 reporting that the field is unsupported, the app retries once with the conversation history and replays history on later turns until the page reloads. Requests without a saved continuation ID replay the current request history.
+- Every Responses endpoint receives full local history with `store: false`. The app removes `previous_response_id` and `conversation` from preset parameters. On official endpoints the conversation ID supplies a stable OpenAI `prompt_cache_key` or OpenRouter `session_id` unless the preset already supplies its own routing key.
+- Compatible completed assistant turns replay their ordered output items for the same API configuration, endpoint and model. Edits invalidate the affected suffix. Legacy, interrupted or incompatible turns replay visible text only. Images retain their uploaded bytes across requests.
 
 User image messages contain one text item followed by one image item per attachment. Chat Completions uses `text` and `image_url` items. Responses uses `input_text` and `input_image` items. Stored user messages use `imageUrls` for multiple images and read the legacy `imageUrl` field from older conversations.
 
@@ -90,7 +90,7 @@ Extraction behavior:
 - `extractReasoningChunk` and `extractReasoningDetailsChunk` collect provider-specific reasoning fields when present.
 - `extractUsage` normalizes token usage from several likely provider field names.
 - `extractResponseMetadata` captures provider name and usage detail payloads for later display.
-- `extractResponsesResponseId` captures Responses `response.id` or `response_id` values so later turns can use `previous_response_id`.
+- Responses streaming prefers the final `response.completed` output and falls back to `response.output_item.done` items in output order. This history is independent of the truncated diagnostic log.
 
 Persisted `reasoningDetails` remain useful for UI inspection and later replay, but they are captured from streaming events and therefore must be merged into stable reasoning blocks before persistence. Outbound replay also normalizes previously saved histories and requires signatures on `reasoning.text` blocks before including them in later chat-completions turns. Interrupted or failed turns are not assumed to contain replay-safe reasoning input.
 

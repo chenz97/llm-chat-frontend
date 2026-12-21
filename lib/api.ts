@@ -7,12 +7,12 @@ import type {
   ChatMessage,
   RequestApi,
   ResponsesRequest,
+  ResponsesOutputItem,
   UrlCitation,
   WebSearchCall,
 } from '@/types';
 import { normalizeError } from './errorUtils.ts';
 import { getMessageImageUrls } from './imageUtils.ts';
-import { MAX_IMAGE_REQUEST_BYTES, serializeImageRequest } from './imageRequest.ts';
 import { withWebSearch } from './webSearch.ts';
 import { withPromptCaching } from './promptCaching.ts';
 import { extractResponseCitations } from './responseCitations.ts';
@@ -26,14 +26,13 @@ export interface StreamOptions {
   requestApi?: RequestApi;
   enableWebSearch?: boolean;
   useVercelServerProxy?: boolean;
-  buildStatelessResponsesRequest?: () => ResponsesRequest;
 }
 
 export interface StreamCallbacks {
   onMessage: (chunk: string) => void;
   onReasoning?: (chunk: string) => void;
   onReasoningDetails?: (details: ReasoningDetail[]) => void;
-  onResponseId?: (responseId: string) => void;
+  onResponsesOutput?: (output: ResponsesOutputItem[]) => void;
   onCitations?: (citations: UrlCitation[]) => void;
   onWebSearch?: (calls: WebSearchCall[]) => void;
   onError: (error: Error) => void;
@@ -291,9 +290,8 @@ function extractResponsesReasoningTextFromValue(value: unknown): string {
   return extractTextValue(record.text ?? record.content);
 }
 
-function isResponsesReasoningItem(value: unknown): value is Record<string, unknown> {
-  const record = asRecord(value);
-  return record?.type === 'reasoning';
+function isOutputItem(value: unknown): value is ResponsesOutputItem {
+  return typeof asRecord(value)?.type === 'string';
 }
 
 function extractResponsesReasoningChunk(data: unknown): string {
@@ -306,50 +304,11 @@ function extractResponsesReasoningChunk(data: unknown): string {
     return extractTextValue(record.delta);
   }
 
-  if (record.type === 'response.output_item.done' && isResponsesReasoningItem(record.item)) {
+  if (record.type === 'response.output_item.done' && asRecord(record.item)?.type === 'reasoning') {
     return extractResponsesReasoningTextFromValue(record.item);
   }
 
   return '';
-}
-
-function collectResponsesReasoningDetails(value: unknown): ReasoningDetail[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => collectResponsesReasoningDetails(item));
-  }
-
-  const record = asRecord(value);
-  if (!record) {
-    return [];
-  }
-
-  const details: ReasoningDetail[] = [];
-  if (record.type === 'reasoning') {
-    details.push(record);
-  }
-
-  if (Array.isArray(record.output)) {
-    details.push(...collectResponsesReasoningDetails(record.output));
-  }
-
-  if (record.item) {
-    details.push(...collectResponsesReasoningDetails(record.item));
-  }
-
-  return details;
-}
-
-function extractResponsesReasoningDetailsChunk(data: unknown): ReasoningDetail[] {
-  const record = asRecord(data);
-  if (!record) {
-    return [];
-  }
-
-  if (record.type === 'response.output_item.done' && isResponsesReasoningItem(record.item)) {
-    return collectResponsesReasoningDetails(record.item);
-  }
-
-  return [];
 }
 
 function extractResponsesError(data: unknown): Error | null {
@@ -365,24 +324,6 @@ function extractResponsesError(data: unknown): Error | null {
   const errorRecord = asRecord(record.error) ?? asRecord(asRecord(record.response)?.error);
   const message = extractTextValue(errorRecord?.message ?? record.message);
   return new Error(message || 'Responses API streaming failed');
-}
-
-function extractResponsesResponseId(data: unknown): string | null {
-  const record = asRecord(data);
-  if (!record) {
-    return null;
-  }
-
-  if (typeof record.response_id === 'string' && record.response_id.trim()) {
-    return record.response_id;
-  }
-
-  const response = asRecord(record.response);
-  if (typeof response?.id === 'string' && response.id.trim()) {
-    return response.id;
-  }
-
-  return null;
 }
 
 function buildReasoningDetailKey(detail: ReasoningDetail, fallbackIndex: number): string {
@@ -491,7 +432,11 @@ function getReplayableReasoningDetails(message: ChatMessage): ReasoningDetail[] 
     return null;
   }
 
-  const normalizedDetails = normalizeReasoningDetailsForReplay(message.reasoningDetails);
+  // Older Responses messages stored raw reasoning items in this Chat Completions field.
+  const normalizedDetails = normalizeReasoningDetailsForReplay(
+    message.reasoningDetails.filter(detail => detail.type !== 'reasoning')
+  );
+  if (!normalizedDetails.length) return null;
   if (!hasRequiredReasoningSignatures(normalizedDetails)) {
     return null;
   }
@@ -516,54 +461,33 @@ export async function streamChatCompletion(
       ? VERCEL_PROXY_ENDPOINT
       : resolveApiEndpoint(normalizedBaseUrl, requestApi);
 
-    const sendRequest = async (body: ChatCompletionRequest | ResponsesRequest) => {
-      const searchRequest = withWebSearch({ ...body, stream: true }, {
-        baseUrl: normalizedBaseUrl,
-        requestApi,
-        enabled: options?.enableWebSearch,
-      });
-      const preparedRequest: ChatCompletionRequest | ResponsesRequest = withPromptCaching(
-        searchRequest,
-        { baseUrl: normalizedBaseUrl, requestApi }
-      );
-      if (preparedRequest.cache_control !== undefined) {
-        callbacks.onResponseMetadata?.({ cacheControl: preparedRequest.cache_control });
-      }
-      const requestBody = await serializeImageRequest(
-        preparedRequest,
-        (imageRequest) => JSON.stringify(shouldUseServerProxy ? {
-          baseUrl: normalizedBaseUrl,
-          apiKey,
-          requestApi,
-          request: imageRequest,
-        } : imageRequest),
-        shouldUseServerProxy ? MAX_IMAGE_REQUEST_BYTES : undefined,
-        options?.signal
-      );
-      return fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(!shouldUseServerProxy ? { 'Authorization': `Bearer ${apiKey}` } : {}),
-        },
-        body: requestBody,
-        signal: options?.signal,
-      });
-    };
-
-    let response = await sendRequest(request);
-    if (
-      response.status === 400
-      && requestApi === 'responses'
-      && typeof request.previous_response_id === 'string'
-      && options?.buildStatelessResponsesRequest
-    ) {
-      const errorText = await response.text();
-      if (!/\bprevious_response_id\b['"`]?\s+is\s+not\s+supported\b/i.test(errorText)) {
-        throw new Error(`API request failed: ${response.status} ${errorText}`);
-      }
-      response = await sendRequest(options.buildStatelessResponsesRequest());
+    options?.signal?.throwIfAborted();
+    const searchRequest = withWebSearch({ ...request, stream: true }, {
+      baseUrl: normalizedBaseUrl,
+      requestApi,
+      enabled: options?.enableWebSearch,
+    });
+    const preparedRequest: ChatCompletionRequest | ResponsesRequest = withPromptCaching(
+      searchRequest,
+      { baseUrl: normalizedBaseUrl, requestApi }
+    );
+    if (preparedRequest.cache_control !== undefined) {
+      callbacks.onResponseMetadata?.({ cacheControl: preparedRequest.cache_control });
     }
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(!shouldUseServerProxy ? { 'Authorization': `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify(shouldUseServerProxy ? {
+        baseUrl: normalizedBaseUrl,
+        apiKey,
+        requestApi,
+        request: preparedRequest,
+      } : preparedRequest),
+      signal: options?.signal,
+    });
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -579,11 +503,24 @@ export async function streamChatCompletion(
     let buffer = '';
     let webSearchCalls: WebSearchCall[] = [];
 
+    // Some compatible streams end with [DONE] and only publish individual items.
+    const doneItems = new Map<number, ResponsesOutputItem>();
+    const finish = (event?: Record<string, unknown> | null) => {
+      if (requestApi === 'responses' && event?.type !== 'response.incomplete') {
+        const output = asRecord(event?.response)?.output;
+        const items = Array.isArray(output) && output.length
+          ? output.filter(isOutputItem)
+          : [...doneItems.entries()].sort(([a], [b]) => a - b).map(([, item]) => item);
+        if (items.length) callbacks.onResponsesOutput?.(items);
+      }
+      onComplete();
+    };
+
     while (true) {
       const { done, value } = await reader.read();
 
       if (done) {
-        onComplete();
+        finish();
         break;
       }
 
@@ -599,7 +536,7 @@ export async function streamChatCompletion(
 
         if (trimmedLine === 'data: [DONE]') {
           callbacks.onRawEvent?.(trimmedLine);
-          onComplete();
+          finish();
           return;
         }
 
@@ -616,20 +553,16 @@ export async function streamChatCompletion(
                 callbacks.onWebSearch?.(webSearchCalls);
               }
 
-              const responseId = extractResponsesResponseId(data);
-              if (responseId) {
-                callbacks.onResponseId?.(responseId);
-              }
-
               const streamingError = extractResponsesError(data);
               if (streamingError) {
                 onError(streamingError);
                 return;
               }
 
-              const reasoningDetails = extractResponsesReasoningDetailsChunk(data);
-              if (reasoningDetails.length > 0) {
-                callbacks.onReasoningDetails?.(reasoningDetails);
+              const event = asRecord(data);
+              if (event?.type === 'response.output_item.done' && isOutputItem(event.item)) {
+                const index = typeof event.output_index === 'number' ? event.output_index : doneItems.size;
+                doneItems.set(index, event.item);
               }
 
               const reasoning = extractResponsesReasoningChunk(data);
@@ -652,15 +585,12 @@ export async function streamChatCompletion(
                 callbacks.onResponseMetadata?.(metadata);
               }
 
-              if (
-                asRecord(data)?.type === 'response.completed'
-                || asRecord(data)?.type === 'response.incomplete'
-              ) {
-                const citations = extractResponseCitations(asRecord(data)?.response);
+              if (event?.type === 'response.completed' || event?.type === 'response.incomplete') {
+                const citations = extractResponseCitations(event.response);
                 if (citations.length > 0) {
                   callbacks.onCitations?.(citations);
                 }
-                onComplete();
+                finish(event);
                 return;
               }
             } else {

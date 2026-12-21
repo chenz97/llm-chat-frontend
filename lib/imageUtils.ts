@@ -3,11 +3,6 @@ import type { ChatMessage } from '@/types';
 export const MAX_IMAGE_DIMENSION = 2048;
 export const MAX_IMAGE_BYTES = 1024 * 1024;
 
-interface ImageLimits {
-  maxDimension?: number;
-  maxBytes?: number;
-}
-
 function readImageAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -45,12 +40,11 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 async function resizeImage(
   image: HTMLImageElement,
-  originalBytes: number,
-  { maxDimension = MAX_IMAGE_DIMENSION, maxBytes = MAX_IMAGE_BYTES }: ImageLimits = {}
+  originalBytes: number
 ): Promise<Blob | null> {
   const { naturalWidth: width, naturalHeight: height } = image;
-  let scale = Math.min(1, maxDimension / Math.max(width, height));
-  if (scale === 1 && originalBytes <= maxBytes) {
+  let scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(width, height));
+  if (scale === 1 && originalBytes <= MAX_IMAGE_BYTES) {
     return null;
   }
 
@@ -76,14 +70,14 @@ async function resizeImage(
         }, 'image/jpeg', 0.85);
       });
 
-      if (blob.size <= maxBytes) {
+      if (blob.size <= MAX_IMAGE_BYTES) {
         return blob;
       }
       if (canvas.width === 1 && canvas.height === 1) {
-        throw new Error('图片数量过多，请减少图片后重试。');
+        throw new Error('图片压缩失败，请重新选择图片。');
       }
 
-      scale *= Math.min(0.85, Math.sqrt(maxBytes / blob.size) * 0.95);
+      scale *= Math.min(0.85, Math.sqrt(MAX_IMAGE_BYTES / blob.size) * 0.95);
     }
   } finally {
     canvas.width = 0;
@@ -100,12 +94,6 @@ export async function convertImageToBase64(file: File): Promise<string> {
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
-}
-
-export async function resizeImageDataUrl(dataUrl: string, maxBytes: number): Promise<string> {
-  const image = await loadImage(dataUrl);
-  const resized = await resizeImage(image, Infinity, { maxBytes });
-  return resized ? readImageAsDataUrl(resized) : dataUrl;
 }
 
 export function validateImageFile(file: File): boolean {

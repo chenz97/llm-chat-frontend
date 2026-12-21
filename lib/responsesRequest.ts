@@ -1,5 +1,16 @@
-import type { ChatMessage, ResponsesInputMessage, ResponsesRequest } from '@/types';
+import type {
+  ChatMessage,
+  ResponsesHistory,
+  ResponsesInputMessage,
+  ResponsesOutputItem,
+  ResponsesRequest,
+} from '@/types';
 import { getMessageImageUrls } from './imageUtils.ts';
+
+const HOSTED_OUTPUT_TYPES = new Set([
+  'web_search_call', 'file_search_call', 'code_interpreter_call',
+  'mcp_list_tools', 'mcp_call', 'compaction',
+]);
 
 export function getResponsesProvider(baseUrl: string): 'openai' | 'openrouter' | null {
   try {
@@ -33,87 +44,129 @@ function toInputMessage(message: ChatMessage): ResponsesInputMessage {
   };
 }
 
-function hasReplayableContent(message: ChatMessage): boolean {
-  return message.role !== 'assistant' || message.content.trim().length > 0;
-}
-
-function buildStatelessInput(messages: ChatMessage[]): ResponsesRequest['input'] {
-  return messages.filter(hasReplayableContent).map((message) => {
-    if (message.role !== 'assistant') {
-      return toInputMessage(message);
-    }
-
-    return {
-      type: 'message',
-      role: 'assistant',
-      id: `msg_${message.id}`,
-      status: 'completed',
-      content: [{ type: 'output_text', text: message.content, annotations: [] }],
-    };
-  });
-}
-
-function findLatestAssistantResponseId(
-  messages: ChatMessage[]
-): { responseId: string; assistantIndex: number } | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== 'assistant') {
-      continue;
-    }
-
-    if (typeof message.responseId === 'string' && message.responseId.trim()) {
-      return { responseId: message.responseId, assistantIndex: index };
-    }
-
-    return null;
-  }
-
-  return null;
-}
-
 interface ResponsesRequestOptions {
   baseUrl: string;
+  apiConfigId: string;
+  conversationId: string;
   model: string;
   messages: ChatMessage[];
   systemPrompt?: string;
   parameters: Record<string, unknown>;
-  replayHistory?: boolean;
 }
 
-export function buildResponsesRequest({
-  baseUrl,
-  model,
-  messages,
-  systemPrompt,
-  parameters,
-  replayHistory,
-}: ResponsesRequestOptions): ResponsesRequest {
-  const requestOptions = { model, ...(systemPrompt ? { instructions: systemPrompt } : {}) };
-  const isOpenRouter = getResponsesProvider(baseUrl) === 'openrouter';
+function historySource({ apiConfigId, baseUrl, model, parameters }: ResponsesRequestOptions) {
+  const endpoint = baseUrl.trim().replace(/\/$/, '').replace(/\/responses$/, '');
+  return { apiConfigId, endpoint, model: typeof parameters.model === 'string' ? parameters.model : model };
+}
 
-  if (isOpenRouter || replayHistory) {
-    const request: ResponsesRequest = {
-      ...requestOptions,
-      ...parameters,
-      input: buildStatelessInput(messages),
-    };
-    delete request.previous_response_id;
-    if (isOpenRouter && request.store === true) {
-      delete request.store;
+export function captureResponsesHistory(
+  options: ResponsesRequestOptions,
+  output: ResponsesOutputItem[]
+): ResponsesHistory {
+  return { ...historySource(options), output };
+}
+
+export function responsesOutputText(output: ResponsesOutputItem[]): string {
+  return output.flatMap(item => item.type === 'message' && Array.isArray(item.content) ? item.content : [])
+    .map(part => part?.type === 'output_text' ? part.text : part?.type === 'refusal' ? part.refusal : '')
+    .join('');
+}
+
+function replayOutput(
+  message: ChatMessage,
+  source: Omit<ResponsesHistory, 'output'>
+): ResponsesOutputItem[] | undefined {
+  const history = message.responsesHistory;
+  if (
+    !history || message.streamState || history.apiConfigId !== source.apiConfigId
+    || history.endpoint !== source.endpoint || history.model !== source.model
+    || !history.output.length || responsesOutputText(history.output) !== message.content
+  ) return;
+
+  const items: ResponsesOutputItem[] = [];
+  const pendingCalls = new Map<string, string>();
+  for (const item of history.output) {
+    // Avoid replaying partial tool sequences or client calls without a tool result.
+    const failedSearch = item.type === 'web_search_call' && item.status === 'failed';
+    if (item.status && item.status !== 'completed' && !failedSearch) return;
+    if (item.type === 'message') {
+      if (item.role !== 'assistant' || !Array.isArray(item.content)) return;
+    } else if (item.type === 'reasoning') {
+      // A summary or a server-side ID alone cannot resume stateless reasoning.
+      if (!item.encrypted_content && !item.content) continue;
+    } else if (item.type === 'function_call' || item.type === 'custom_tool_call') {
+      if (typeof item.call_id !== 'string') return;
+      pendingCalls.set(item.call_id, `${item.type}_output`);
+    } else if (item.type === 'function_call_output' || item.type === 'custom_tool_call_output') {
+      if (typeof item.call_id !== 'string' || pendingCalls.get(item.call_id) !== item.type) return;
+      pendingCalls.delete(item.call_id);
+    } else if (!HOSTED_OUTPUT_TYPES.has(item.type)) {
+      return;
     }
-    return request;
+
+    // Output provenance is not an input field. Keep IDs, phase and content intact.
+    const replay = { ...item };
+    delete replay.created_by;
+    items.push(replay);
   }
+  return pendingCalls.size ? undefined : items;
+}
 
-  const previousResponse = findLatestAssistantResponseId(messages);
-  const inputMessages = previousResponse
-    ? messages.slice(previousResponse.assistantIndex + 1)
-    : messages.filter(hasReplayableContent);
+function buildStatelessInput(options: ResponsesRequestOptions): ResponsesRequest['input'] {
+  const source = historySource(options);
+  const input: ResponsesRequest['input'] = [];
+  for (const message of options.messages) {
+    if (message.role !== 'assistant') {
+      input.push(toInputMessage(message));
+      continue;
+    }
+    if (!message.content.trim()) continue;
 
-  return {
-    ...requestOptions,
-    input: inputMessages.map(toInputMessage),
-    ...(previousResponse ? { previous_response_id: previousResponse.responseId } : {}),
+    const output = replayOutput(message, source);
+    if (output?.length) {
+      input.push(...output);
+    } else {
+      // Legacy, edited, interrupted and cross-provider turns keep visible text only.
+      input.push({
+        type: 'message',
+        role: 'assistant',
+        id: `msg_${message.id}`,
+        status: 'completed',
+        content: [{ type: 'output_text', text: message.content, annotations: [] }],
+      });
+    }
+  }
+  return input;
+}
+
+export function buildResponsesRequest(options: ResponsesRequestOptions): ResponsesRequest {
+  const { baseUrl, conversationId, model, systemPrompt, parameters } = options;
+  const request: ResponsesRequest = {
+    model,
+    ...(systemPrompt ? { instructions: systemPrompt } : {}),
     ...parameters,
+    store: false,
+    input: buildStatelessInput(options),
   };
+  delete request.previous_response_id;
+  delete request.conversation;
+
+  // OpenRouter also uses an explicit prompt_cache_key for sticky routing.
+  const provider = getResponsesProvider(baseUrl);
+  if (conversationId && request.prompt_cache_key === undefined) {
+    if (provider === 'openai') request.prompt_cache_key = conversationId;
+    if (provider === 'openrouter' && request.session_id === undefined) request.session_id = conversationId;
+  }
+  return request;
+}
+
+export function editMessageHistory(messages: ChatMessage[], id: string, content: string): ChatMessage[] {
+  const editedIndex = messages.findIndex(message => message.id === id);
+  if (editedIndex < 0) return messages;
+  return messages.map((message, index) => {
+    if (index < editedIndex) return message;
+    const edited = index === editedIndex ? { ...message, content, urlCitations: undefined } : message;
+    // Later reasoning and tool output was generated against the old prefix.
+    return edited.responsesHistory ? { ...edited, responsesHistory: undefined } : edited;
+  });
 }

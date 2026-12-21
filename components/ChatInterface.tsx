@@ -31,7 +31,12 @@ import {
   convertToOpenAIMessages,
   mergeReasoningDetails,
 } from '@/lib/api';
-import { buildResponsesRequest } from '@/lib/responsesRequest';
+import {
+  buildResponsesRequest,
+  captureResponsesHistory,
+  editMessageHistory,
+  responsesOutputText,
+} from '@/lib/responsesRequest';
 import {
   buildAudioChatCompletionRequest,
   buildTextAudioChatCompletionRequest,
@@ -148,7 +153,6 @@ export default function ChatInterface({
   const persistInFlightRef = useRef(false);
   const pendingPersistRef = useRef<{ id: string; messages: ChatMessage[] } | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const statelessResponsesEndpointsRef = useRef<Set<string> | null>(null);
   const deepLinkActionHandledRef = useRef(false);
   const submitPromptRef = useRef<(promptText: string) => Promise<void>>(async () => {});
   const submitAudioTurnRef = useRef<(audioRecord: AudioRecord) => Promise<void>>(async () => {});
@@ -1388,7 +1392,7 @@ export default function ChatInterface({
     let accumulatedContent = '';
     let accumulatedReasoning = '';
     let latestUsage: TokenUsage | null = null;
-    let responseId: string | undefined;
+    let responsesHistory: ChatMessage['responsesHistory'];
     let urlCitations: UrlCitation[] | undefined;
     let webSearchCalls: WebSearchCall[] = [];
     const diagnostics = createRawResponseCapture();
@@ -1404,26 +1408,17 @@ export default function ChatInterface({
       requestConversationOptions
     );
     let request: ChatCompletionRequest | ResponsesRequest;
-    let buildStatelessResponsesRequest: (() => ResponsesRequest) | undefined;
-
+    const responseOptions = {
+      baseUrl: resolvedApiConfig.baseUrl,
+      apiConfigId: resolvedApiConfig.id,
+      conversationId,
+      model,
+      messages: baseMessages,
+      systemPrompt: resolvedPreset?.systemPrompt,
+      parameters: requestParameters,
+    };
     if (requestApi === 'responses') {
-      const baseUrl = resolvedApiConfig.baseUrl.trim();
-      const responseOptions = {
-        baseUrl,
-        model,
-        messages: baseMessages,
-        systemPrompt: resolvedPreset?.systemPrompt,
-        parameters: requestParameters,
-      };
-      request = buildResponsesRequest({
-        ...responseOptions,
-        replayHistory: statelessResponsesEndpointsRef.current?.has(baseUrl),
-      });
-      buildStatelessResponsesRequest = () => {
-        const endpoints = statelessResponsesEndpointsRef.current ??= new Set();
-        endpoints.add(baseUrl);
-        return buildResponsesRequest({ ...responseOptions, replayHistory: true });
-      };
+      request = buildResponsesRequest(responseOptions);
     } else {
       const apiMessages = convertToOpenAIMessages(baseMessages);
 
@@ -1481,7 +1476,7 @@ export default function ChatInterface({
       reasoningDetails: accumulatedReasoningDetails.length > 0
         ? accumulatedReasoningDetails
         : undefined,
-      responseId,
+      responsesHistory: streamState ? undefined : responsesHistory,
       urlCitations,
       webSearchCalls: webSearchCalls.length > 0
         ? finishWebSearchCalls(webSearchCalls, streamState === 'error' ? 'failed' : 'incomplete')
@@ -1545,14 +1540,13 @@ export default function ChatInterface({
             urlCitations = citations;
             updateStreamingAssistant((message) => ({ ...message, urlCitations: citations }));
           },
-          onResponseId: (nextResponseId) => {
-            responseId = nextResponseId;
-            updateStreamingAssistant((message) => ({
-              ...message,
-              responseId: nextResponseId,
-              streamState: 'streaming',
-              streamError: undefined,
-            }));
+          onResponsesOutput: (output) => {
+            if (!accumulatedContent) accumulatedContent = responsesOutputText(output);
+            // A user may have edited an earlier message while this turn was streaming.
+            const live = streamingMessagesRef.current;
+            if (live?.conversationId === conversationId && baseMessages.every((msg, i) => live.messages[i] === msg)) {
+              responsesHistory = captureResponsesHistory(responseOptions, output);
+            }
           },
           onReasoning: (chunk) => {
             accumulatedReasoning += chunk;
@@ -1640,7 +1634,6 @@ export default function ChatInterface({
           requestApi,
           enableWebSearch: resolveWebSearchEnabled(requestConversationOptions, resolvedPreset),
           useVercelServerProxy: resolvedPreset?.useVercelServerProxy === true,
-          buildStatelessResponsesRequest,
         }
       );
     } catch (error) {
@@ -1806,9 +1799,7 @@ export default function ChatInterface({
   const handleEditMessage = (id: string, newContent: string) => {
     if (!conversation) return;
 
-    const updatedMessages = messages.map((msg) =>
-      msg.id === id ? { ...msg, content: newContent, urlCitations: undefined } : msg
-    );
+    const updatedMessages = editMessageHistory(messages, id, newContent);
 
     messagesRef.current = updatedMessages;
     if (streamingMessagesRef.current?.conversationId === conversation.id) {
