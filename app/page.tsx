@@ -19,6 +19,7 @@ import ConversationSidebar from '@/components/ConversationSidebar';
 import ChatInterface from '@/components/ChatInterface';
 import SettingsModal from '@/components/SettingsModal';
 import ConversationConfigSelector from '@/components/ConversationConfigSelector';
+import ConversationExportSync from '@/components/ConversationExportSync';
 import { Menu, SquarePen } from 'lucide-react';
 
 export default function Home() {
@@ -451,6 +452,7 @@ export default function Home() {
         isOpen={isSettingsOpen}
         onClose={handleSettingsClose}
       />
+      <ConversationExportSync />
     </>
   );
 }

@@ -39,10 +39,11 @@ The page composes four major UI areas:
 
 ## Settings Subsystem
 
-`components/SettingsModal.tsx` exposes three settings surfaces:
+`components/SettingsModal.tsx` exposes these settings surfaces:
 
 - `components/ApiConfigManager.tsx`: CRUD UI for provider records.
 - `components/AssistantPresetManager.tsx`: CRUD UI for reusable assistant presets, including default-preset selection, provider-scoped model filtering, per-preset request API selection, and per-preset main-selector visibility.
+- `components/ConversationExportCard.tsx`: connects, reconnects, or disconnects the local conversation export folder; shown in the Import/Export tab.
 - `components/SettingsTransfer.tsx`: JSON import/export and manual end-to-end encrypted GitHub private-repository sync for API configs, presets, and the default preset pointer.
 
 Settings screens communicate updates to the rest of the app through browser events such as `settingsUpdated` and `assistantPresetsMigrated`.
@@ -76,6 +77,7 @@ The `meta` store keeps small singleton values such as:
 
 - `current_conversation_id`
 - `default_preset_id`
+- `conversation_export`: the export folder's directory handle and the ID this browser profile uses to mark its files
 
 Encrypted GitHub sync configuration is intentionally kept in `localStorage` under `llm_chat_settings_sync_config` rather than IndexedDB because it is a small browser-local integration preference. It contains the GitHub token, repository (`owner/repo`), and file path (the encryption passphrase is never persisted); it is not part of the settings export envelope.
 
@@ -86,6 +88,15 @@ Fallback behavior:
 - conversations do not have a `localStorage` fallback path.
 
 This storage module also exposes application-level operations such as `getCurrentConversationId`, `saveConversation`, `updateConversationMessages`, `updateConversationOptions`, and `generateId`, so component code does not manipulate IndexedDB directly. Conversation options are optional metadata on the history and summary records. Dedicated option writes patch the latest record atomically; full saves preserve the stored overrides across stale response snapshots.
+
+## Local Conversation Export
+
+`components/ConversationExportSync.tsx` runs an export at startup and, debounced, after each `conversationsUpdated` event. It shows a reconnect prompt when Chrome has dropped folder access.
+
+- `lib/conversationExport.ts` compares conversation summaries with `_manifest.json`, loads only changed conversations one at a time, and writes text-only files. It writes conversation files, then the manifest, then deletes stale files, so every file the manifest lists is complete. Files awaiting deletion are recorded in the manifest as `pendingRemovals` until they are gone. Manifest entries record the browser profile that wrote them, and a profile prunes only its own entries.
+- `lib/conversationExportSync.ts` handles the folder picker, permissions, status events, and a Web Lock that serializes exports across tabs.
+
+The exporter uses `listConversationSummaries`, which rejects on failure. `getConversationSummaries` returns an empty list instead, which would look like every conversation had been deleted.
 
 ## Chat Request And Streaming Flow
 

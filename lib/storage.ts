@@ -1,4 +1,4 @@
-import type { ApiConfig, AssistantPreset, Conversation, ConversationOptions, ConversationSummary, ChatMessage, SettingsSyncConfig } from '@/types';
+import type { ApiConfig, AssistantPreset, Conversation, ConversationExportConfig, ConversationOptions, ConversationSummary, ChatMessage, SettingsSyncConfig } from '@/types';
 import { indexConversation, matchesConversationIndex, summarizeConversation } from './conversationIndex.ts';
 import type { ConversationIndexEntry } from './conversationIndex.ts';
 import { sortByOrder } from './sortOrder.ts';
@@ -29,6 +29,7 @@ const DB_STORES = {
 const META_KEYS = {
   CURRENT_CONVERSATION_ID: 'current_conversation_id',
   DEFAULT_PRESET_ID: 'default_preset_id',
+  CONVERSATION_EXPORT: 'conversation_export',
 } as const;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -704,29 +705,34 @@ export async function getConversationSummaries(query = ''): Promise<Conversation
   if (!isIndexedDbAvailable()) return [];
 
   try {
-    const db = await openDb();
-    const hasIndex = hasStore(db, DB_STORES.CONVERSATION_INDEX);
-    const tx = db.transaction(hasIndex ? DB_STORES.CONVERSATION_INDEX : DB_STORES.CONVERSATIONS, 'readonly');
-    const done = transactionComplete(tx);
-    const store = tx.objectStore(hasIndex ? DB_STORES.CONVERSATION_INDEX : DB_STORES.CONVERSATIONS);
-    const summaries: ConversationSummary[] = [];
-    const request = store.openCursor();
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      const entry: ConversationIndexEntry = hasIndex ? cursor.value : indexConversation(cursor.value);
-      if (matchesConversationIndex(entry, query)) {
-        // Never retain search text or message payloads in the sidebar.
-        summaries.push(summarizeConversation(entry));
-      }
-      cursor.continue();
-    };
-    await done;
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+    return await listConversationSummaries(query);
   } catch (error) {
     console.error('Error loading conversation summaries from IndexedDB:', error);
     return [];
   }
+}
+
+// Rejects on failure, for callers that must not mistake an error for an empty history.
+export async function listConversationSummaries(query = ''): Promise<ConversationSummary[]> {
+  const db = await openDb();
+  const hasIndex = hasStore(db, DB_STORES.CONVERSATION_INDEX);
+  const tx = db.transaction(hasIndex ? DB_STORES.CONVERSATION_INDEX : DB_STORES.CONVERSATIONS, 'readonly');
+  const done = transactionComplete(tx);
+  const store = tx.objectStore(hasIndex ? DB_STORES.CONVERSATION_INDEX : DB_STORES.CONVERSATIONS);
+  const summaries: ConversationSummary[] = [];
+  const request = store.openCursor();
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor) return;
+    const entry: ConversationIndexEntry = hasIndex ? cursor.value : indexConversation(cursor.value);
+    if (matchesConversationIndex(entry, query)) {
+      // Never retain search text or message payloads in the sidebar.
+      summaries.push(summarizeConversation(entry));
+    }
+    cursor.continue();
+  };
+  await done;
+  return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function getConversationSummary(id: string): Promise<ConversationSummary | undefined> {
@@ -930,16 +936,42 @@ export async function getConversation(id: string): Promise<Conversation | undefi
   if (!isIndexedDbAvailable()) return undefined;
 
   try {
-    const db = await openDb();
-    const tx = db.transaction(DB_STORES.CONVERSATIONS, 'readonly');
-    const store = tx.objectStore(DB_STORES.CONVERSATIONS);
-    const result = await requestToPromise<Conversation | undefined>(store.get(id));
-    await transactionComplete(tx);
-    return result;
+    return await readConversation(id);
   } catch (error) {
     console.error('Error loading conversation from IndexedDB:', error);
     return undefined;
   }
+}
+
+// Rejects on failure, for callers that must not mistake an error for a deleted conversation.
+export async function readConversation(id: string): Promise<Conversation | undefined> {
+  const db = await openDb();
+  const tx = db.transaction(DB_STORES.CONVERSATIONS, 'readonly');
+  const done = transactionComplete(tx);
+  const result = await requestToPromise<Conversation | undefined>(
+    tx.objectStore(DB_STORES.CONVERSATIONS).get(id)
+  );
+  await done;
+  return result;
+}
+
+// Conversation export folder. Directory handles can be stored in IndexedDB but not as JSON.
+export async function getConversationExportConfig(): Promise<ConversationExportConfig | undefined> {
+  const db = await openDb();
+  const tx = db.transaction(DB_STORES.META, 'readonly');
+  const done = transactionComplete(tx);
+  const entry = await requestToPromise<{ key: string; value: ConversationExportConfig } | undefined>(
+    tx.objectStore(DB_STORES.META).get(META_KEYS.CONVERSATION_EXPORT)
+  );
+  await done;
+  return entry?.value;
+}
+
+export async function setConversationExportConfig(config: ConversationExportConfig): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(DB_STORES.META, 'readwrite');
+  tx.objectStore(DB_STORES.META).put({ key: META_KEYS.CONVERSATION_EXPORT, value: config });
+  await transactionComplete(tx);
 }
 
 // Current Conversation

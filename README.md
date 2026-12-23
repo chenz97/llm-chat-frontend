@@ -21,6 +21,7 @@ A local-first chat interface for OpenAI-compatible chat APIs. The app is built w
 - **Browser-Local Persistence**: IndexedDB is the primary storage layer, with `localStorage` fallback or migration for some settings data
 - **Custom Ordering**: Reorder API configurations and assistant presets by dragging the grip handle in Settings (mouse, touch, or keyboard); the order is saved locally and used by the chat selectors
 - **Settings Transfer**: Export and import API configurations and assistant presets as JSON
+- **Local Conversation Export**: Keep a text copy of every conversation in a local folder for other tools to read (desktop Chrome)
 - **Encrypted Cloud Sync**: Sync settings to a private GitHub repository; the file is encrypted in the browser (AES-256-GCM) with a passphrase that is never stored
 - **Responsive Design**: A lightweight, minimal light-theme interface with a centered chat column, collapsible reasoning, and a slide-in sidebar drawer on mobile
 
@@ -201,6 +202,16 @@ Settings (API configs, presets, default preset) can be synced across browsers th
 3. Open Settings → Import/Export, enter the token, `owner/repo`, file path (default `llm-chat-settings.enc.json`) and a passphrase (12+ chars), then click **Sync to GitHub**. Use **Sync from GitHub** with the same passphrase on other browsers.
 
 The passphrase is never saved; if you lose it, the synced file can't be decrypted. Sync refuses to run against a public repository. The old GitHub Gist sync has been removed. If you used it, delete that Gist, revoke its token, and rotate the API keys it contained.
+
+### Local Conversation Export
+
+Conversations live in the browser, where other programs cannot read them. In desktop Chrome, open Settings → Import/Export → **Local Conversation Export** and choose a folder. The app then writes one JSON file per conversation and updates the folder about two seconds after a conversation is saved, renamed or deleted, and each time the app opens.
+
+- Files hold titles, timestamps, and user and assistant text. Images, audio, reasoning, raw responses, system prompts, and API settings are left out. The text is not encrypted.
+- `_manifest.json` lists the exported conversations and the time of the last export. Only changed conversations are rewritten.
+- On a later visit Chrome may ask for access again. Click **Reconnect** and choose **Allow on every visit** to make it permanent.
+- Deleting a conversation in the app deletes its file. If the file cannot be deleted, the next export tries again. **Disconnect** stops the export and leaves the files in place.
+- Browser storage is separate for each address, so connect the folder at the address you normally use. The feature needs HTTPS or `localhost`.
 
 ### Voice Call Mode
 

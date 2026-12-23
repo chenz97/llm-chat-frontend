@@ -112,7 +112,7 @@ export default function ConversationSidebar({
     if (confirm('Are you sure you want to delete this conversation?')) {
       const runDelete = async () => {
         await deleteConversation(id);
-        await loadConversations();
+        window.dispatchEvent(new Event('conversationsUpdated'));
 
         if (currentConversationId === id) {
           onSelectConversation(null);

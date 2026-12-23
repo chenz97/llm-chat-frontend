@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloudDownload, CloudUpload, Download, Save, ShieldAlert, Upload } from 'lucide-react';
 import type { SettingsExport, SettingsSyncConfig } from '@/types';
+import ConversationExportCard from '@/components/ConversationExportCard';
 import { pullSettingsFromRepo, pushSettingsToRepo } from '@/lib/githubRepoSync';
 import { MIN_PASSPHRASE_LENGTH } from '@/lib/settingsCrypto';
 import { showFloatingStatus } from '@/lib/floatingStatus';
@@ -359,6 +360,8 @@ export default function SettingsTransfer() {
           never stored; if you lose it, the synced file cannot be recovered. Sync refuses to use a public repository.
         </p>
       </div>
+
+      <ConversationExportCard />
 
       {status && (
         <div

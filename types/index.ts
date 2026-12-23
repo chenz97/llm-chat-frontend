@@ -191,6 +191,11 @@ export interface Conversation extends ConversationOptions {
 
 export type ConversationSummary = Omit<Conversation, 'messages'>;
 
+export interface ConversationExportConfig {
+  owner: string;
+  directory?: FileSystemDirectoryHandle;
+}
+
 export interface SettingsExport {
   version: 1;
   exportedAt: number;
