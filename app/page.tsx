@@ -423,6 +423,7 @@ export default function Home() {
           <ChatInterface
             conversation={currentConversation}
             onConversationUpdate={handleConversationUpdate}
+            onPresetChange={handlePresetChange}
           />
         </main>
       </div>

@@ -157,7 +157,7 @@ Notes:
 ### 3. Start Chatting
 
 1. Click the new-chat button (pencil icon) at the top of the sidebar
-2. Select your API configuration and optionally an assistant preset
+2. Select your API configuration and optionally an assistant preset. The empty chat screen shows the first 8 visible presets in your Settings order: click a name to switch, or click the selected one to clear it
 3. Type your message or upload an image
 4. Press Enter or click the send arrow, or click the waveform button in the composer to start voice-call mode with a compatible Chat Completions audio model
 
@@ -301,6 +301,7 @@ llm-chat-frontend/
 │   ├── ImageLightbox.tsx
 │   ├── MarkdownRenderer.tsx
 │   ├── Message.tsx
+│   ├── PresetQuickSwitch.tsx
 │   ├── RawResponseModal.tsx
 │   ├── ReasoningEffortSelector.tsx
 │   ├── SettingsModal.tsx

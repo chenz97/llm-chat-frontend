@@ -25,6 +25,7 @@ import {
   generateId,
   getApiConfig,
   getAssistantPreset,
+  getAssistantPresets,
 } from '@/lib/storage';
 import {
   streamChatCompletion,
@@ -65,12 +66,14 @@ import {
 } from '@/lib/audioSegment';
 import { convertImagesToBase64, validateImageFile } from '@/lib/imageUtils';
 import MessageList from './MessageList';
+import PresetQuickSwitch from './PresetQuickSwitch';
 import ReasoningEffortSelector from './ReasoningEffortSelector';
 import { ArrowDown, ArrowUp, AudioLines, Globe, ImagePlus, PhoneOff, Sparkles, Square, X } from 'lucide-react';
 
 interface ChatInterfaceProps {
   conversation: Conversation | null;
   onConversationUpdate: (conversationId?: string) => void | Promise<void>;
+  onPresetChange: (id: string | undefined) => void;
 }
 
 const normalizeRequestApi = (value?: RequestApi): RequestApi => (
@@ -116,6 +119,7 @@ const mergeProviderMetadata = (
 export default function ChatInterface({
   conversation,
   onConversationUpdate,
+  onPresetChange,
 }: ChatInterfaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -124,6 +128,7 @@ export default function ChatInterface({
   const [isLoading, setIsLoading] = useState(false);
   const [apiConfig, setApiConfig] = useState<ApiConfig | null>(null);
   const [assistantPreset, setAssistantPreset] = useState<AssistantPreset | null>(null);
+  const [presets, setPresets] = useState<AssistantPreset[]>([]);
   const [isAutoScrollEnabled, setIsAutoScrollEnabled] = useState(true);
   const [isCallMode, setIsCallMode] = useState(false);
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
@@ -313,6 +318,21 @@ export default function ChatInterface({
     };
   }, [conversation?.assistantPresetId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadPresets = async () => {
+      const nextPresets = await getAssistantPresets();
+      if (!cancelled) setPresets(nextPresets);
+    };
+
+    void loadPresets();
+    window.addEventListener('settingsUpdated', loadPresets);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('settingsUpdated', loadPresets);
+    };
+  }, []);
+
   function scrollToBottom(behavior: ScrollBehavior = 'smooth') {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -329,7 +349,8 @@ export default function ChatInterface({
 
   const handleScroll = () => {
     const container = scrollContainerRef.current;
-    if (!container) return;
+    // Scrolling the empty screen must not turn off following for the first reply.
+    if (!container || messages.length === 0) return;
 
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
     const shouldAutoScroll = distanceFromBottom <= 80;
@@ -1862,7 +1883,7 @@ export default function ChatInterface({
         className="min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] sm:px-6"
       >
         {isEmpty ? (
-          <div className="chat-column flex h-full flex-col items-center justify-center pb-10 text-center">
+          <div className="chat-column flex min-h-full flex-col items-center justify-center pt-6 pb-10 text-center">
             <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-md shadow-blue-600/20">
               <Sparkles className="h-5 w-5" />
             </div>
@@ -1873,6 +1894,12 @@ export default function ChatInterface({
               {apiConfig.name}
               {resolvedModelId ? ` · ${resolvedModelId}` : ''}
             </p>
+            <PresetQuickSwitch
+              presets={presets}
+              selectedPresetId={conversation.assistantPresetId}
+              disabled={isCallMode}
+              onChange={onPresetChange}
+            />
           </div>
         ) : (
           <div className="chat-column pt-6 pb-4">
